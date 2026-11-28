@@ -1,0 +1,687 @@
+use std::cmp::Ordering;
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+use crate::snapshot::{ProcInfo, ServiceInfo, Snapshot};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Tab {
+    Overview,
+    Cpu,
+    Memory,
+    Processes,
+    Services,
+    Disks,
+    Network,
+    Usb,
+    Logs,
+    Commands,
+}
+
+impl Tab {
+    pub const ALL: [Tab; 10] = [
+        Tab::Overview,
+        Tab::Cpu,
+        Tab::Memory,
+        Tab::Processes,
+        Tab::Services,
+        Tab::Disks,
+        Tab::Network,
+        Tab::Usb,
+        Tab::Logs,
+        Tab::Commands,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Tab::Overview => "概览",
+            Tab::Cpu => "CPU",
+            Tab::Memory => "内存",
+            Tab::Processes => "进程",
+            Tab::Services => "服务",
+            Tab::Disks => "磁盘",
+            Tab::Network => "网络",
+            Tab::Usb => "USB",
+            Tab::Logs => "日志",
+            Tab::Commands => "命令",
+        }
+    }
+
+    pub fn index(self) -> usize {
+        match self {
+            Tab::Overview => 0,
+            Tab::Cpu => 1,
+            Tab::Memory => 2,
+            Tab::Processes => 3,
+            Tab::Services => 4,
+            Tab::Disks => 5,
+            Tab::Network => 6,
+            Tab::Usb => 7,
+            Tab::Logs => 8,
+            Tab::Commands => 9,
+        }
+    }
+
+    fn next(self) -> Tab {
+        Tab::ALL[(self.index() + 1) % Tab::ALL.len()]
+    }
+
+    fn prev(self) -> Tab {
+        Tab::ALL[(self.index() + Tab::ALL.len() - 1) % Tab::ALL.len()]
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ProcSort {
+    Cpu,
+    Mem,
+    Pid,
+    Name,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum InputMode {
+    None,
+    /// Filtering the services list.
+    Search,
+    /// Entering a signal number for a process.
+    KillSignal,
+    /// Entering a nice value for a process.
+    Renice,
+    /// Editing a network config field.
+    NetField,
+}
+
+#[derive(Clone)]
+pub enum Popup {
+    None,
+    Service {
+        unit: String,
+        load: String,
+        active: String,
+        sub: String,
+        enabled: String,
+        description: String,
+        journal: String,
+        scroll: usize,
+    },
+    Process {
+        pid: i32,
+        name: String,
+        user: String,
+        state: char,
+        cpu_pct: f32,
+        rss: u64,
+        vsz: u64,
+        threads: u64,
+        detail: String,
+        scroll: usize,
+    },
+    NetEdit {
+        iface: String,
+        con: String,
+        method: String,
+        addresses: String,
+        gateway: String,
+        dns: String,
+        msg: Option<String>,
+    },
+}
+
+/// Sort processes by the given key and apply a case-insensitive filter on
+/// name / user / pid. Shared by rendering and detail-open logic.
+pub fn sorted_processes(snapshot: &Snapshot, sort: ProcSort, filter: &str) -> Vec<ProcInfo> {
+    let mut procs = snapshot.processes.clone();
+    match sort {
+        ProcSort::Cpu => procs.sort_by(|a, b| {
+            b.cpu_pct.partial_cmp(&a.cpu_pct).unwrap_or(Ordering::Equal)
+        }),
+        ProcSort::Mem => procs.sort_by(|a, b| b.rss.cmp(&a.rss)),
+        ProcSort::Pid => procs.sort_by_key(|p| p.pid),
+        ProcSort::Name => procs.sort_by(|a, b| a.name.cmp(&b.name)),
+    }
+    if filter.is_empty() {
+        return procs;
+    }
+    let f = filter.to_lowercase();
+    procs.into_iter()
+        .filter(|p| {
+            p.name.to_lowercase().contains(&f)
+                || p.user.to_lowercase().contains(&f)
+                || p.pid.to_string().contains(&f)
+        })
+        .collect()
+}
+
+/// Sort services (running first) and apply the case-insensitive filter on unit/description.
+pub fn sorted_services(snapshot: &Snapshot, filter: &str) -> Vec<ServiceInfo> {
+    let mut svcs = snapshot.services.clone();
+    svcs.sort_by(|a, b| {
+        let a_run = a.active == "active";
+        let b_run = b.active == "active";
+        b_run.cmp(&a_run).then_with(|| a.unit.cmp(&b.unit))
+    });
+    if filter.is_empty() {
+        return svcs;
+    }
+    let f = filter.to_lowercase();
+    svcs.into_iter()
+        .filter(|s| {
+            s.unit.to_lowercase().contains(&f) || s.description.to_lowercase().contains(&f)
+        })
+        .collect()
+}
+
+pub struct App {
+    pub tab: Tab,
+    pub snapshot: Snapshot,
+    pub proc_sort: ProcSort,
+    pub proc_scroll: usize,
+    pub svc_scroll: usize,
+    pub proc_selected: usize,
+    pub svc_selected: usize,
+    pub show_help: bool,
+    pub popup: Popup,
+    pub input: InputMode,
+    pub input_buf: String,
+    pub svc_filter: String,
+    pub proc_filter: String,
+    pub kill_pid: Option<i32>,
+    pub logs_scroll: usize,
+    pub cmds_scroll: usize,
+    pub net_selected: usize,
+    pub net_field: usize,
+}
+
+impl App {
+    pub fn new() -> Self {
+        App {
+            tab: Tab::Overview,
+            snapshot: Snapshot::default(),
+            proc_sort: ProcSort::Cpu,
+            proc_scroll: 0,
+            svc_scroll: 0,
+            proc_selected: 0,
+            svc_selected: 0,
+            show_help: false,
+            popup: Popup::None,
+            input: InputMode::None,
+            input_buf: String::new(),
+            svc_filter: String::new(),
+            proc_filter: String::new(),
+            kill_pid: None,
+            logs_scroll: 0,
+            cmds_scroll: 0,
+            net_selected: 0,
+            net_field: 0,
+        }
+    }
+
+    /// Returns true when the user asked to quit.
+    pub fn handle_key(&mut self, key: &KeyEvent) -> bool {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        if ctrl && key.code == KeyCode::Char('c') {
+            return true;
+        }
+        if self.input != InputMode::None {
+            return self.handle_input(key);
+        }
+        if !matches!(self.popup, Popup::None) {
+            return self.handle_popup_key(key);
+        }
+        match key.code {
+            KeyCode::Char('q') => return true,
+            KeyCode::Esc => return true,
+            KeyCode::Tab => self.tab = self.tab.next(),
+            KeyCode::BackTab => self.tab = self.tab.prev(),
+            KeyCode::Char(']') | KeyCode::Char('}') => self.tab = self.tab.next(),
+            KeyCode::Char('[') | KeyCode::Char('{') => self.tab = self.tab.prev(),
+            KeyCode::Right => self.tab = self.tab.next(),
+            KeyCode::Left => self.tab = self.tab.prev(),
+            KeyCode::Char('?') => self.show_help = !self.show_help,
+            KeyCode::Char(c) if c.is_ascii_digit() => {
+                let idx = match c.to_digit(10) {
+                    Some(0) => 9, // '0' selects the 10th tab
+                    Some(n) => (n as usize) - 1,
+                    None => usize::MAX,
+                };
+                if idx < Tab::ALL.len() {
+                    self.tab = Tab::ALL[idx];
+                }
+            }
+            _ => match self.tab {
+                Tab::Processes => self.handle_proc_key(key),
+                Tab::Services => self.handle_svc_key(key),
+                Tab::Network => self.handle_net_key(key),
+                Tab::Logs => self.handle_logs_key(key),
+                Tab::Commands => self.handle_cmds_key(key),
+                _ => {}
+            },
+        }
+        false
+    }
+
+    fn handle_proc_key(&mut self, key: &KeyEvent) {
+        match key.code {
+            KeyCode::Char('c') => self.proc_sort = ProcSort::Cpu,
+            KeyCode::Char('m') => self.proc_sort = ProcSort::Mem,
+            KeyCode::Char('p') => self.proc_sort = ProcSort::Pid,
+            KeyCode::Char('n') => self.proc_sort = ProcSort::Name,
+            KeyCode::Char('/') | KeyCode::Char('f') => {
+                self.input = InputMode::Search;
+                self.input_buf = self.proc_filter.clone();
+                self.proc_selected = 0;
+                self.proc_scroll = 0;
+            }
+            KeyCode::Up | KeyCode::Char('k') => {
+                self.proc_selected = self.proc_selected.saturating_sub(1)
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                self.proc_selected = self.proc_selected.saturating_add(1)
+            }
+            KeyCode::PageUp => self.proc_selected = self.proc_selected.saturating_sub(10),
+            KeyCode::PageDown => self.proc_selected = self.proc_selected.saturating_add(10),
+            KeyCode::Home => self.proc_selected = 0,
+            KeyCode::End => self.proc_selected = usize::MAX,
+            KeyCode::Enter => self.open_proc_detail(),
+            _ => {}
+        }
+    }
+
+    fn handle_svc_key(&mut self, key: &KeyEvent) {
+        match key.code {
+            KeyCode::Char('/') | KeyCode::Char('f') => {
+                self.input = InputMode::Search;
+                self.input_buf = self.svc_filter.clone();
+                self.svc_selected = 0;
+                self.svc_scroll = 0;
+            }
+            KeyCode::Up | KeyCode::Char('k') => {
+                self.svc_selected = self.svc_selected.saturating_sub(1)
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                self.svc_selected = self.svc_selected.saturating_add(1)
+            }
+            KeyCode::PageUp => self.svc_selected = self.svc_selected.saturating_sub(10),
+            KeyCode::PageDown => self.svc_selected = self.svc_selected.saturating_add(10),
+            KeyCode::Home => self.svc_selected = 0,
+            KeyCode::End => self.svc_selected = usize::MAX,
+            KeyCode::Enter => self.open_svc_detail(),
+            _ => {}
+        }
+    }
+
+    fn handle_net_key(&mut self, key: &KeyEvent) {
+        match key.code {
+            KeyCode::Up | KeyCode::Char('k') => {
+                self.net_selected = self.net_selected.saturating_sub(1)
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                let max = self.snapshot.net.len().saturating_sub(1);
+                self.net_selected = (self.net_selected + 1).min(max);
+            }
+            KeyCode::Home => self.net_selected = 0,
+            KeyCode::End => self.net_selected = self.snapshot.net.len().saturating_sub(1),
+            KeyCode::Char('e') | KeyCode::Enter => self.open_net_edit(),
+            _ => {}
+        }
+    }
+
+    fn handle_logs_key(&mut self, key: &KeyEvent) {
+        match key.code {
+            KeyCode::Up | KeyCode::Char('k') => {
+                self.logs_scroll = self.logs_scroll.saturating_sub(1)
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                self.logs_scroll = self.logs_scroll.saturating_add(1)
+            }
+            KeyCode::PageUp => self.logs_scroll = self.logs_scroll.saturating_sub(10),
+            KeyCode::PageDown => self.logs_scroll = self.logs_scroll.saturating_add(10),
+            KeyCode::Home => self.logs_scroll = 0,
+            KeyCode::End => self.logs_scroll = usize::MAX,
+            _ => {}
+        }
+    }
+
+    fn handle_cmds_key(&mut self, key: &KeyEvent) {
+        match key.code {
+            KeyCode::Up | KeyCode::Char('k') => {
+                self.cmds_scroll = self.cmds_scroll.saturating_sub(1)
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                self.cmds_scroll = self.cmds_scroll.saturating_add(1)
+            }
+            KeyCode::PageUp => self.cmds_scroll = self.cmds_scroll.saturating_sub(10),
+            KeyCode::PageDown => self.cmds_scroll = self.cmds_scroll.saturating_add(10),
+            KeyCode::Home => self.cmds_scroll = 0,
+            KeyCode::End => self.cmds_scroll = usize::MAX,
+            _ => {}
+        }
+    }
+
+    fn open_net_edit(&mut self) {
+        let Some(iface) = self
+            .snapshot
+            .net
+            .get(self.net_selected)
+            .map(|n| n.iface.clone())
+        else {
+            return;
+        };
+        self.net_field = 0;
+        match crate::collect::read_nm_connection(&iface) {
+            Some(c) => {
+                self.popup = Popup::NetEdit {
+                    iface,
+                    con: c.con,
+                    method: if c.method.is_empty() {
+                        "auto".to_string()
+                    } else {
+                        c.method
+                    },
+                    addresses: c.addresses,
+                    gateway: c.gateway,
+                    dns: c.dns,
+                    msg: None,
+                };
+            }
+            None => {
+                self.popup = Popup::NetEdit {
+                    iface,
+                    con: String::new(),
+                    method: "auto".to_string(),
+                    addresses: String::new(),
+                    gateway: String::new(),
+                    dns: String::new(),
+                    msg: Some("该接口不由 NetworkManager 管理，无法修改".to_string()),
+                };
+            }
+        }
+    }
+
+    fn open_svc_detail(&mut self) {
+        let svcs = sorted_services(&self.snapshot, &self.svc_filter);
+        if let Some(sv) = svcs.get(self.svc_selected) {
+            let unit = sv.unit.clone();
+            let journal = crate::collect::read_service_journal(&unit);
+            self.popup = Popup::Service {
+                unit: sv.unit.clone(),
+                load: sv.load.clone(),
+                active: sv.active.clone(),
+                sub: sv.sub.clone(),
+                enabled: sv.enabled.clone(),
+                description: sv.description.clone(),
+                journal,
+                scroll: 0,
+            };
+        }
+    }
+
+    fn open_proc_detail(&mut self) {
+        let procs = sorted_processes(&self.snapshot, self.proc_sort, &self.proc_filter);
+        if let Some(p) = procs.get(self.proc_selected) {
+            let pid = p.pid;
+            let detail = crate::collect::read_process_detail(pid);
+            self.popup = Popup::Process {
+                pid,
+                name: p.name.clone(),
+                user: p.user.clone(),
+                state: p.state,
+                cpu_pct: p.cpu_pct,
+                rss: p.rss,
+                vsz: p.vsz,
+                threads: p.threads,
+                detail,
+                scroll: 0,
+            };
+        }
+    }
+
+    fn handle_popup_key(&mut self, key: &KeyEvent) -> bool {
+        if matches!(self.popup, Popup::NetEdit { .. }) {
+            return self.handle_net_edit_key(key);
+        }
+        match key.code {
+            KeyCode::Esc | KeyCode::Char('q') => self.popup = Popup::None,
+            KeyCode::Up | KeyCode::Char('k') => self.popup_scroll_saturating_sub(1),
+            KeyCode::Down | KeyCode::Char('j') => self.popup_scroll_saturating_add(1),
+            KeyCode::PageUp => self.popup_scroll_saturating_sub(10),
+            KeyCode::PageDown => self.popup_scroll_saturating_add(10),
+            KeyCode::Home => self.popup_scroll_to(0),
+            KeyCode::End => self.popup_scroll_to(usize::MAX),
+            KeyCode::Char('s') => {
+                if let Popup::Process { pid, .. } = &self.popup {
+                    self.kill_pid = Some(*pid);
+                    self.input = InputMode::KillSignal;
+                    self.input_buf = "15".to_string();
+                }
+            }
+            KeyCode::Char('r') => {
+                if let Popup::Process { pid, .. } = &self.popup {
+                    self.kill_pid = Some(*pid);
+                    let cur = unsafe { libc::getpriority(libc::PRIO_PROCESS, *pid as libc::id_t) };
+                    self.input = InputMode::Renice;
+                    self.input_buf = cur.to_string();
+                }
+            }
+            _ => {}
+        }
+        false
+    }
+
+    fn handle_net_edit_key(&mut self, key: &KeyEvent) -> bool {
+        match key.code {
+            KeyCode::Esc | KeyCode::Char('q') => self.popup = Popup::None,
+            KeyCode::Up | KeyCode::Char('k') => {
+                self.net_field = self.net_field.saturating_sub(1)
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                self.net_field = (self.net_field + 1).min(3)
+            }
+            KeyCode::Enter | KeyCode::Char(' ') => {
+                if self.net_field == 0 {
+                    if let Popup::NetEdit { method, .. } = &mut self.popup {
+                        *method = if *method == "manual" {
+                            "auto".to_string()
+                        } else {
+                            "manual".to_string()
+                        };
+                    }
+                } else {
+                    self.start_net_field_edit();
+                }
+            }
+            KeyCode::Char('a') => self.apply_net_edit(),
+            _ => {}
+        }
+        false
+    }
+
+    fn start_net_field_edit(&mut self) {
+        let val = match &self.popup {
+            Popup::NetEdit {
+                addresses,
+                gateway,
+                dns,
+                ..
+            } => match self.net_field {
+                1 => addresses.clone(),
+                2 => gateway.clone(),
+                3 => dns.clone(),
+                _ => String::new(),
+            },
+            _ => String::new(),
+        };
+        self.input = InputMode::NetField;
+        self.input_buf = val;
+    }
+
+    fn apply_net_edit(&mut self) {
+        let result = match &self.popup {
+            Popup::NetEdit {
+                iface,
+                con,
+                method,
+                addresses,
+                gateway,
+                dns,
+                ..
+            } => {
+                if con.is_empty() {
+                    Err("该接口不由 NetworkManager 管理，无法修改".to_string())
+                } else {
+                    crate::collect::apply_nm_config(iface, method, addresses, gateway, dns)
+                }
+            }
+            _ => return,
+        };
+        if let Popup::NetEdit { msg, .. } = &mut self.popup {
+            *msg = Some(match result {
+                Ok(m) => m,
+                Err(e) => format!("应用失败: {e}"),
+            });
+        }
+    }
+
+    fn popup_scroll_saturating_sub(&mut self, n: usize) {
+        match &mut self.popup {
+            Popup::Service { scroll, .. } => *scroll = scroll.saturating_sub(n),
+            Popup::Process { scroll, .. } => *scroll = scroll.saturating_sub(n),
+            Popup::NetEdit { .. } => {}
+            Popup::None => {}
+        }
+    }
+
+    fn popup_scroll_saturating_add(&mut self, n: usize) {
+        match &mut self.popup {
+            Popup::Service { scroll, .. } => *scroll = scroll.saturating_add(n),
+            Popup::Process { scroll, .. } => *scroll = scroll.saturating_add(n),
+            Popup::NetEdit { .. } => {}
+            Popup::None => {}
+        }
+    }
+
+    fn popup_scroll_to(&mut self, n: usize) {
+        match &mut self.popup {
+            Popup::Service { scroll, .. } => *scroll = n,
+            Popup::Process { scroll, .. } => *scroll = n,
+            Popup::NetEdit { .. } => {}
+            Popup::None => {}
+        }
+    }
+
+    fn handle_input(&mut self, key: &KeyEvent) -> bool {
+        match key.code {
+            KeyCode::Esc => {
+                if self.input == InputMode::Search {
+                    match self.tab {
+                        Tab::Processes => self.proc_filter.clear(),
+                        Tab::Services => self.svc_filter.clear(),
+                        _ => {}
+                    }
+                }
+                self.input = InputMode::None;
+                self.input_buf.clear();
+            }
+            KeyCode::Enter => self.commit_input(),
+            KeyCode::Backspace => {
+                self.input_buf.pop();
+                if self.input == InputMode::Search {
+                    self.sync_search_filter();
+                }
+            }
+            KeyCode::Char(c) => match self.input {
+                InputMode::Search => {
+                    self.input_buf.push(c);
+                    self.sync_search_filter();
+                }
+                InputMode::KillSignal => {
+                    if c.is_ascii_digit() {
+                        self.input_buf.push(c);
+                    }
+                }
+                InputMode::Renice => {
+                    if c.is_ascii_digit() || c == '-' {
+                        self.input_buf.push(c);
+                    }
+                }
+                InputMode::NetField => {
+                    if c.is_ascii_alphanumeric()
+                        || matches!(c, '.' | '/' | ',' | '-' | ':' | ' ')
+                    {
+                        self.input_buf.push(c);
+                    }
+                }
+                InputMode::None => {}
+            },
+            _ => {}
+        }
+        false
+    }
+
+    /// Copy the in-progress search buffer into the filter of whichever list
+    /// (processes or services) the search was started from, resetting its
+    /// selection and scroll so the first match is always visible.
+    fn sync_search_filter(&mut self) {
+        match self.tab {
+            Tab::Processes => {
+                self.proc_filter = self.input_buf.clone();
+                self.proc_selected = 0;
+                self.proc_scroll = 0;
+            }
+            Tab::Services => {
+                self.svc_filter = self.input_buf.clone();
+                self.svc_selected = 0;
+                self.svc_scroll = 0;
+            }
+            _ => {}
+        }
+    }
+
+    fn commit_input(&mut self) {
+        match self.input {
+            InputMode::Search => {
+                self.sync_search_filter();
+            }
+            InputMode::KillSignal => {
+                if let Some(pid) = self.kill_pid {
+                    if let Ok(sig) = self.input_buf.trim().parse::<i32>() {
+                        if (1..=64).contains(&sig) {
+                            unsafe { libc::kill(pid, sig) };
+                        }
+                    }
+                }
+                self.popup = Popup::None;
+            }
+            InputMode::Renice => {
+                if let Some(pid) = self.kill_pid {
+                    if let Ok(nice) = self.input_buf.trim().parse::<i32>() {
+                        let nice = nice.clamp(-20, 19);
+                        unsafe { libc::setpriority(libc::PRIO_PROCESS, pid as libc::id_t, nice) };
+                    }
+                }
+                self.popup = Popup::None;
+            }
+            InputMode::NetField => {
+                let val = self.input_buf.clone();
+                if let Popup::NetEdit {
+                    addresses,
+                    gateway,
+                    dns,
+                    ..
+                } = &mut self.popup
+                {
+                    match self.net_field {
+                        1 => *addresses = val,
+                        2 => *gateway = val,
+                        3 => *dns = val,
+                        _ => {}
+                    }
+                }
+            }
+            InputMode::None => {}
+        }
+        self.input = InputMode::None;
+        self.input_buf.clear();
+    }
+}
