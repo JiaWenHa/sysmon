@@ -61,22 +61,39 @@ fn run(
     shared: &Arc<RwLock<snapshot::Snapshot>>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let tick = Duration::from_millis(250);
+    // Redraw only when data actually changes (snapshot timestamp), on input,
+    // or on terminal resize — never on a fixed idle timer, so mouse text
+    // selection is never interrupted by a needless repaint.
+    let mut last_ts: u64 = u64::MAX;
     loop {
-        // Pull the latest snapshot (cheap clone; the collector owns a fresh one every second).
+        // Pull the latest snapshot and detect whether new data arrived.
+        let mut snapshot_changed = false;
         if let Ok(s) = shared.read() {
+            if s.timestamp != last_ts {
+                last_ts = s.timestamp;
+                snapshot_changed = true;
+            }
             app.snapshot = s.clone();
         }
 
-        terminal.draw(|f| ui::draw(f, app))?;
-
+        let mut redraw = snapshot_changed;
         if event::poll(tick)? {
-            if let Event::Key(key) = event::read()? {
-                if key.kind == KeyEventKind::Press || key.kind == KeyEventKind::Repeat {
-                    if app.handle_key(&key) {
-                        return Ok(());
+            match event::read()? {
+                Event::Key(key) => {
+                    if key.kind == KeyEventKind::Press || key.kind == KeyEventKind::Repeat {
+                        redraw = true;
+                        if app.handle_key(&key) {
+                            return Ok(());
+                        }
                     }
                 }
+                Event::Resize(_, _) => redraw = true,
+                _ => {}
             }
+        }
+
+        if redraw {
+            terminal.draw(|f| ui::draw(f, app))?;
         }
     }
 }
