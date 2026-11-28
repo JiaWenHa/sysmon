@@ -131,3 +131,14 @@ if __name__ == '__main__':
     show('commands day selected + G',
          run_scenario([(1.0, '0'), (2.5, 'd'), (3.0, '\r'), (3.5, 'G')],
                       snapshot_at=5.0, quit_at=6.0))
+
+
+    # 16. Logs delete confirm flow: '9' then 'd' (date picker) then 'x' (confirm)
+    show('logs delete confirm',
+         run_scenario([(1.0, '9'), (2.5, 'd'), (3.0, 'x')],
+                      snapshot_at=3.5, quit_at=4.5))
+
+    # 17. Commands delete confirm flow: '0' then 'd' then 'x'
+    show('commands delete confirm',
+         run_scenario([(1.0, '0'), (2.5, 'd'), (3.0, 'x')],
+                      snapshot_at=3.5, quit_at=4.5))

@@ -12,7 +12,9 @@ use ratatui::{
     },
 };
 
-use crate::app::{sorted_processes, sorted_services, App, InputMode, Popup, ProcSort, Tab};
+use crate::app::{
+    sorted_processes, sorted_services, App, DayPickerKind, InputMode, Popup, ProcSort, Tab,
+};
 use crate::snapshot::Snapshot;
 
 // ---------------------------------------------------------------------------
@@ -931,7 +933,8 @@ fn draw_help(frame: &mut ratatui::Frame<'_>, area: Rect) {
         Line::from(vec![key("g / G"), Span::raw("  跳转到开头 / 结尾")]),
         Line::from(vec![key("Enter"), Span::raw("  打开选中项详情")]),
         Line::from(vec![key("进程/服务/日志页 / 或 f"), Span::raw("  搜索过滤当前列表")]),
-        Line::from(vec![key("命令页 d / a"), Span::raw("  选择日期显示 / 显示全部")]),
+        Line::from(vec![key("命令/日志页 d"), Span::raw("  按日期筛选 / 选择删除日期")]),
+        Line::from(vec![key("日期弹窗 x"), Span::raw("  删除选中日期（需确认）")]),
         Line::from(vec![key("进程页 c / m / p / n"), Span::raw("  按 CPU / 内存 / PID / 名称 排序")]),
         Line::from(vec![key("进程详情 s / r"), Span::raw("  发送信号 / 调整 nice 优先级")]),
         Line::from(vec![key("网络页 e"), Span::raw("  编辑网络配置（需 sudo）")]),
@@ -1008,12 +1011,86 @@ fn draw_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
 }
 
 fn draw_day_picker_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
-    let Popup::DayPicker { days, selected } = &app.popup else {
+    let Popup::DayPicker {
+        days,
+        selected,
+        kind,
+        confirm,
+        result,
+    } = &app.popup
+    else {
         return;
     };
+
+    if let Some(msg) = result {
+        let color = if msg.starts_with("已") {
+            Color::Green
+        } else {
+            Color::Red
+        };
+        let block = Block::default()
+            .borders(Borders::ALL)
+            .title(" 操作结果 ")
+            .border_style(Style::default().fg(color));
+        let lines = vec![
+            Line::from(Span::styled(
+                msg.clone(),
+                Style::default().fg(color).add_modifier(Modifier::BOLD),
+            )),
+            Line::from(""),
+            Line::from(Span::styled(
+                "Esc / q 关闭",
+                Style::default().fg(Color::DarkGray),
+            )),
+        ];
+        let popup_area = centered_rect(54, 5.min(area.height), area);
+        frame.render_widget(Clear, popup_area);
+        frame.render_widget(Paragraph::new(lines).block(block), popup_area);
+        return;
+    }
+
+    if *confirm {
+        let is_logs = *kind == DayPickerKind::Logs;
+        let (day, n) = match days.get(*selected) {
+            Some((d, n)) => (d.clone(), *n),
+            None => return,
+        };
+        let mut lines = vec![Line::from(Span::styled(
+            format!("确认删除 {} 的 {} 条记录？", day, n),
+            Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
+        ))];
+        lines.push(Line::from(Span::styled(
+            if is_logs {
+                "将删除该天及更早的日志（不可恢复，需 sudo）"
+            } else {
+                "将永久改写 shell 历史文件（不可恢复）"
+            },
+            Style::default().fg(Color::Yellow),
+        )));
+        lines.push(Line::from(""));
+        lines.push(Line::from(vec![
+            Span::styled(" y", Style::default().fg(Color::Green)),
+            Span::raw(" 确认    "),
+            Span::styled("n", Style::default().fg(Color::Red)),
+            Span::raw(" 取消"),
+        ]));
+        let block = Block::default()
+            .borders(Borders::ALL)
+            .title(" 确认删除 ")
+            .border_style(Style::default().fg(Color::Red));
+        let popup_area = centered_rect(54, 6.min(area.height), area);
+        frame.render_widget(Clear, popup_area);
+        frame.render_widget(Paragraph::new(lines).block(block), popup_area);
+        return;
+    }
+
     let mut lines: Vec<Line> = Vec::new();
     if days.is_empty() {
-        lines.push(Line::from("未读取到命令历史。"));
+        lines.push(Line::from(if *kind == DayPickerKind::Logs {
+            "未读取到日志。"
+        } else {
+            "未读取到命令历史。"
+        }));
     } else {
         for (i, (d, n)) in days.iter().enumerate() {
             let style = if i == *selected {
@@ -1033,15 +1110,23 @@ fn draw_day_picker_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) 
         }
     }
 
+    let title = if *kind == DayPickerKind::Logs {
+        format!(
+            " 选择日志日期（{} 天）  x 删除  Esc 取消 ",
+            days.len()
+        )
+    } else {
+        format!(
+            " 选择日期（{} 天）  Enter 筛选  a 全部  x 删除  Esc 取消 ",
+            days.len()
+        )
+    };
     let block = Block::default()
         .borders(Borders::ALL)
-        .title(format!(
-            " 选择日期（{} 天）  Enter 确认  a 全部  Esc 取消 ",
-            days.len()
-        ))
+        .title(title)
         .border_style(Style::default().fg(Color::Cyan));
     let h = (days.len() as u16 + 2).min(area.height);
-    let popup_area = centered_rect(44, h, area);
+    let popup_area = centered_rect(46, h, area);
     let inner = block.inner(popup_area);
     let visible = inner.height as usize;
     let eff_scroll = if days.len() > visible {

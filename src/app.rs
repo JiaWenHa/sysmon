@@ -1,4 +1,6 @@
 use std::cmp::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
+use std::sync::Arc;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -80,6 +82,12 @@ pub enum ProcSort {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DayPickerKind {
+    Commands,
+    Logs,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum InputMode {
     None,
     /// Filtering the services list.
@@ -129,6 +137,9 @@ pub enum Popup {
     DayPicker {
         days: Vec<(String, usize)>,
         selected: usize,
+        kind: DayPickerKind,
+        confirm: bool,
+        result: Option<String>,
     },
 }
 
@@ -197,10 +208,12 @@ pub struct App {
     pub net_field: usize,
     pub log_filter: String,
     pub cmd_day_filter: Option<String>,
+    pub force_logs: Arc<AtomicBool>,
+    pub force_cmds: Arc<AtomicBool>,
 }
 
 impl App {
-    pub fn new() -> Self {
+    pub fn new(force_logs: Arc<AtomicBool>, force_cmds: Arc<AtomicBool>) -> Self {
         App {
             tab: Tab::Overview,
             snapshot: Snapshot::default(),
@@ -222,6 +235,8 @@ impl App {
             net_field: 0,
             log_filter: String::new(),
             cmd_day_filter: None,
+            force_logs,
+            force_cmds,
         }
     }
 
@@ -337,6 +352,7 @@ impl App {
 
     fn handle_logs_key(&mut self, key: &KeyEvent) {
         match key.code {
+            KeyCode::Char('d') => self.open_day_picker(),
             KeyCode::Char('/') | KeyCode::Char('f') => {
                 self.input = InputMode::Search;
                 self.input_buf = self.log_filter.clone();
@@ -458,28 +474,77 @@ impl App {
     }
 
     fn open_day_picker(&mut self) {
+        let kind = match self.tab {
+            Tab::Logs => DayPickerKind::Logs,
+            _ => DayPickerKind::Commands,
+        };
+        let entries: Vec<String> = match kind {
+            DayPickerKind::Commands => self
+                .snapshot
+                .commands
+                .iter()
+                .map(|c| c.day.clone())
+                .collect(),
+            DayPickerKind::Logs => self.snapshot.logs.iter().map(|l| l.day.clone()).collect(),
+        };
         let mut days: Vec<(String, usize)> = Vec::new();
-        for c in &self.snapshot.commands {
+        for d in entries {
             match days.last_mut() {
-                Some((d, n)) if *d == c.day => *n += 1,
-                _ => days.push((c.day.clone(), 1)),
+                Some((dd, n)) if *dd == d => *n += 1,
+                _ => days.push((d, 1)),
             }
         }
-        let selected = self
-            .cmd_day_filter
-            .as_ref()
-            .and_then(|f| days.iter().position(|(d, _)| d == f))
-            .unwrap_or(0);
-        self.popup = Popup::DayPicker { days, selected };
+        let selected = match kind {
+            DayPickerKind::Commands => self
+                .cmd_day_filter
+                .as_ref()
+                .and_then(|f| days.iter().position(|(d, _)| d == f))
+                .unwrap_or(0),
+            DayPickerKind::Logs => 0,
+        };
+        self.popup = Popup::DayPicker {
+            days,
+            selected,
+            kind,
+            confirm: false,
+            result: None,
+        };
     }
 
     fn handle_day_picker_key(&mut self, key: &KeyEvent) -> bool {
-        let max = match &self.popup {
-            Popup::DayPicker { days, .. } => days.len().saturating_sub(1),
+        if let Popup::DayPicker { confirm: true, .. } = &self.popup {
+            match key.code {
+                KeyCode::Char('y') | KeyCode::Enter => self.delete_selected_day(),
+                KeyCode::Char('n') | KeyCode::Esc | KeyCode::Char('q') => {
+                    if let Popup::DayPicker { confirm, .. } = &mut self.popup {
+                        *confirm = false;
+                    }
+                }
+                _ => {}
+            }
+            return false;
+        }
+
+        let (max, kind) = match &self.popup {
+            Popup::DayPicker { days, kind, .. } => (days.len().saturating_sub(1), *kind),
             _ => return false,
         };
         match key.code {
             KeyCode::Esc | KeyCode::Char('q') => self.popup = Popup::None,
+            KeyCode::Char('x') | KeyCode::Delete => {
+                if let Popup::DayPicker {
+                    days,
+                    confirm,
+                    result,
+                    ..
+                } = &mut self.popup
+                {
+                    if !days.is_empty() {
+                        *confirm = true;
+                        *result = None;
+                    }
+                }
+            }
             KeyCode::Up | KeyCode::Char('k') => {
                 if let Popup::DayPicker { selected, .. } = &mut self.popup {
                     *selected = selected.saturating_sub(1);
@@ -511,26 +576,88 @@ impl App {
                 }
             }
             KeyCode::Enter => {
-                let day = match &self.popup {
-                    Popup::DayPicker { days, selected, .. } => {
-                        days.get(*selected).map(|(d, _)| d.clone())
+                if kind == DayPickerKind::Commands {
+                    let day = match &self.popup {
+                        Popup::DayPicker { days, selected, .. } => {
+                            days.get(*selected).map(|(d, _)| d.clone())
+                        }
+                        _ => None,
+                    };
+                    if let Some(d) = day {
+                        self.cmd_day_filter = Some(d);
+                        self.cmds_scroll = 0;
                     }
-                    _ => None,
-                };
-                if let Some(d) = day {
-                    self.cmd_day_filter = Some(d);
-                    self.cmds_scroll = 0;
+                    self.popup = Popup::None;
                 }
-                self.popup = Popup::None;
             }
             KeyCode::Char('a') => {
-                self.cmd_day_filter = None;
-                self.cmds_scroll = 0;
-                self.popup = Popup::None;
+                if kind == DayPickerKind::Commands {
+                    self.cmd_day_filter = None;
+                    self.cmds_scroll = 0;
+                    self.popup = Popup::None;
+                }
             }
             _ => {}
         }
         false
+    }
+
+    fn delete_selected_day(&mut self) {
+        let (day, kind) = match &self.popup {
+            Popup::DayPicker {
+                days,
+                selected,
+                kind,
+                ..
+            } => match days.get(*selected) {
+                Some((d, _)) => (d.clone(), *kind),
+                None => return,
+            },
+            _ => return,
+        };
+        let msg = match kind {
+            DayPickerKind::Commands => match crate::collect::delete_shell_history_day(&day) {
+                Ok(n) => {
+                    if self.cmd_day_filter.as_deref() == Some(day.as_str()) {
+                        self.cmd_day_filter = None;
+                        self.cmds_scroll = 0;
+                    }
+                    self.force_cmds.store(true, AtomicOrdering::SeqCst);
+                    if n == 0 {
+                        "该日期没有可删除的命令记录".to_string()
+                    } else {
+                        format!("已删除 {} 的 {} 条命令记录", day, n)
+                    }
+                }
+                Err(e) => format!("删除失败: {}", e),
+            },
+            DayPickerKind::Logs => match crate::collect::delete_journal_day(&day) {
+                Ok(m) => {
+                    self.force_logs.store(true, AtomicOrdering::SeqCst);
+                    m
+                }
+                Err(e) => e,
+            },
+        };
+        if let Popup::DayPicker {
+            days,
+            selected,
+            result,
+            confirm,
+            ..
+        } = &mut self.popup
+        {
+            *result = Some(msg);
+            *confirm = false;
+            if let Some(idx) = days.iter().position(|(d, _)| d.as_str() == day.as_str()) {
+                days.remove(idx);
+                *selected = if days.is_empty() {
+                    0
+                } else {
+                    (*selected).min(days.len() - 1)
+                };
+            }
+        }
     }
 
     fn handle_popup_key(&mut self, key: &KeyEvent) -> bool {

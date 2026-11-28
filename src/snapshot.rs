@@ -161,8 +161,10 @@ pub fn run_collector(
     shared: Arc<RwLock<Snapshot>>,
     usbmon: Arc<collect::UsbMonStats>,
     usbmon_avail: Arc<AtomicBool>,
+    force_logs: Arc<AtomicBool>,
+    force_cmds: Arc<AtomicBool>,
 ) {
-    let mut c = Collector::new(usbmon, usbmon_avail);
+    let mut c = Collector::new(usbmon, usbmon_avail, force_logs, force_cmds);
     loop {
         let snap = c.collect();
         if let Ok(mut w) = shared.write() {
@@ -206,13 +208,20 @@ struct Collector {
     last_cmds: Vec<CmdEntry>,
     usbmon: Arc<collect::UsbMonStats>,
     usbmon_avail: Arc<AtomicBool>,
+    force_logs: Arc<AtomicBool>,
+    force_cmds: Arc<AtomicBool>,
     usbmon_seen: bool,
     prev_usb_rx: HashMap<(u32, u32), u64>,
     prev_usb_tx: HashMap<(u32, u32), u64>,
 }
 
 impl Collector {
-    fn new(usbmon: Arc<collect::UsbMonStats>, usbmon_avail: Arc<AtomicBool>) -> Self {
+    fn new(
+        usbmon: Arc<collect::UsbMonStats>,
+        usbmon_avail: Arc<AtomicBool>,
+        force_logs: Arc<AtomicBool>,
+        force_cmds: Arc<AtomicBool>,
+    ) -> Self {
         let page_size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) }.max(1) as u64;
         Collector {
             hostname: collect::hostname(),
@@ -242,6 +251,8 @@ impl Collector {
             last_cmds: Vec::new(),
             usbmon,
             usbmon_avail,
+            force_logs,
+            force_cmds,
             usbmon_seen: false,
             prev_usb_rx: HashMap::new(),
             prev_usb_tx: HashMap::new(),
@@ -529,7 +540,9 @@ impl Collector {
     }
 
     fn collect_logs(&mut self, snap: &mut Snapshot, now: u64) {
-        if now.saturating_sub(self.log_at) >= LOG_INTERVAL {
+        if now.saturating_sub(self.log_at) >= LOG_INTERVAL
+            || self.force_logs.swap(false, Ordering::SeqCst)
+        {
             self.last_logs = collect::read_journal_logs()
                 .into_iter()
                 .map(|(day, time, unit, message)| LogEntry {
@@ -545,7 +558,9 @@ impl Collector {
     }
 
     fn collect_commands(&mut self, snap: &mut Snapshot, now: u64) {
-        if now.saturating_sub(self.cmd_at) >= CMD_INTERVAL {
+        if now.saturating_sub(self.cmd_at) >= CMD_INTERVAL
+            || self.force_cmds.swap(false, Ordering::SeqCst)
+        {
             self.last_cmds = collect::read_shell_history()
                 .into_iter()
                 .map(|(day, time, user, command)| CmdEntry {

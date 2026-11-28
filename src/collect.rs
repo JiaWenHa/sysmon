@@ -11,6 +11,7 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 // ---------- CPU ----------
 
@@ -1019,5 +1020,206 @@ mod tests {
         assert_eq!(parse_usbmon_line(""), None);
         assert_eq!(parse_usbmon_line("garbage"), None);
         assert_eq!(parse_usbmon_line("tag ts C Ii:1"), None);
+    }
+}
+
+// ---------- Deleting a day's shell history / journal logs ----------
+
+/// "11月27日" -> (11, 27)
+fn parse_day(day: &str) -> Option<(u32, u32)> {
+    let (m, rest) = day.split_once('月')?;
+    let d = rest.strip_suffix('日')?;
+    Some((m.parse().ok()?, d.parse().ok()?))
+}
+
+/// Epoch of month/day 00:00:00 local time, in the current year (or last year
+/// when the day is still ahead of `now`).
+fn day_start_epoch(month: u32, day: u32, now: i64) -> i64 {
+    unsafe {
+        let mut tm: libc::tm = std::mem::zeroed();
+        let t = now as libc::time_t;
+        if libc::localtime_r(&t, &mut tm).is_null() {
+            return 0;
+        }
+        tm.tm_mon = month as i32 - 1;
+        tm.tm_mday = day as i32;
+        tm.tm_hour = 0;
+        tm.tm_min = 0;
+        tm.tm_sec = 0;
+        tm.tm_isdst = -1;
+        let mut ep = libc::mktime(&mut tm);
+        if ep > now {
+            tm.tm_year -= 1;
+            ep = libc::mktime(&mut tm);
+        }
+        ep
+    }
+}
+
+/// Rebuild a bash history file without the entries belonging to `day`.
+/// A `#<epoch>` marker is dropped together with the command line it annotates.
+fn filter_bash_history(s: &str, day: &str) -> (String, usize) {
+    let mut out = String::new();
+    let mut deleted = 0usize;
+    let mut pending: Option<(i64, String)> = None;
+    for line in s.lines() {
+        if let Some(rest) = line.strip_prefix('#') {
+            if let Ok(ts) = rest.parse::<i64>() {
+                if let Some((_, m)) = pending.take() {
+                    out.push_str(&m);
+                    out.push('\n');
+                }
+                pending = Some((ts, line.to_string()));
+                continue;
+            }
+        }
+        if line.trim().is_empty() {
+            if let Some((_, m)) = pending.take() {
+                out.push_str(&m);
+                out.push('\n');
+            }
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        }
+        let day_of = match pending.as_ref().map(|(ts, _)| *ts) {
+            Some(ep) => local_day_time(ep).0,
+            None => "未知时间".to_string(),
+        };
+        if day_of == day {
+            deleted += 1;
+            pending = None;
+        } else {
+            if let Some((_, m)) = pending.take() {
+                out.push_str(&m);
+                out.push('\n');
+            }
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    if let Some((_, m)) = pending {
+        out.push_str(&m);
+        out.push('\n');
+    }
+    (out, deleted)
+}
+
+/// Rebuild a zsh history file without the entries belonging to `day`.
+fn filter_zsh_history(s: &str, day: &str) -> (String, usize) {
+    let mut out = String::new();
+    let mut deleted = 0usize;
+    for line in s.lines() {
+        let Some(rest) = line.strip_prefix(':') else {
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        };
+        let Some((ts_str, _)) = rest.split_once(':') else {
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        };
+        let Ok(ts) = ts_str.trim().parse::<i64>() else {
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        };
+        if local_day_time(ts).0 == day {
+            deleted += 1;
+        } else {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    (out, deleted)
+}
+
+/// Delete every entry for `day` (formatted "M月D日") from the current user's
+/// shell history (bash + zsh). Returns the number of removed commands.
+pub fn delete_shell_history_day(day: &str) -> Result<usize, String> {
+    let home = std::env::var("HOME").map_err(|_| "无法确定当前用户主目录".to_string())?;
+    let home = Path::new(&home);
+    let mut total = 0usize;
+    for name in [".bash_history", ".zsh_history"] {
+        let path = home.join(name);
+        let Ok(s) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let (filtered, n) = if name == ".bash_history" {
+            filter_bash_history(&s, day)
+        } else {
+            filter_zsh_history(&s, day)
+        };
+        if n == 0 {
+            continue;
+        }
+        let tmp = path.with_extension("tmp");
+        fs::write(&tmp, filtered).map_err(|e| format!("写入 {} 失败: {}", tmp.display(), e))?;
+        fs::rename(&tmp, &path).map_err(|e| format!("替换 {} 失败: {}", path.display(), e))?;
+        total += n;
+    }
+    Ok(total)
+}
+
+/// Delete journal entries for `day` and everything older, using journald's
+/// vacuum. Requires root (the subprocess fails with a permission error and we
+/// surface that). Returns a human-readable message.
+pub fn delete_journal_day(day: &str) -> Result<String, String> {
+    let (m, d) = parse_day(day).ok_or_else(|| format!("无法解析日期「{}」", day))?;
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    let start = day_start_epoch(m, d, now);
+    let secs_ago = now.saturating_sub(start);
+    if secs_ago <= 0 {
+        return Err("不能删除今天或未来的日志".to_string());
+    }
+    // Force the active journal file to be archived so vacuum can prune it.
+    let _ = Command::new("journalctl").arg("--rotate").output();
+    let out = Command::new("journalctl")
+        .args(["--vacuum-time", &format!("{}s", secs_ago)])
+        .output()
+        .map_err(|e| format!("执行 journalctl 失败: {}", e))?;
+    if out.status.success() {
+        Ok(format!("已清理 {} 及更早的日志", day))
+    } else {
+        let err = String::from_utf8_lossy(&out.stderr);
+        let msg = if err.contains("permission") || err.contains("Permission") {
+            "权限不足：请用 sudo 运行 sysmon 后再清理日志"
+        } else {
+            err.trim()
+        };
+        Err(format!("清理失败: {}", msg))
+    }
+}
+
+
+#[cfg(test)]
+mod delete_tests {
+    use super::{filter_bash_history, filter_zsh_history, local_day_time};
+
+    #[test]
+    fn filter_bash_drops_matching_day() {
+        let ep: i64 = 1609459200; // 2021-01-01 00:00:00 UTC
+        let day = local_day_time(ep).0;
+        let src = format!("#{ep}\necho hello\n#9999999999\nls -la\n");
+        let (out, deleted) = filter_bash_history(&src, &day);
+        assert_eq!(deleted, 1);
+        assert!(!out.contains("echo hello"));
+        assert!(out.contains("ls -la"));
+        assert!(out.contains("#9999999999"));
+    }
+
+    #[test]
+    fn filter_zsh_drops_matching_day() {
+        let ep: i64 = 1609459200;
+        let day = local_day_time(ep).0;
+        let src = format!(": {ep}:0;echo hello\n: 9999999999:5;ls -la\n");
+        let (out, deleted) = filter_zsh_history(&src, &day);
+        assert_eq!(deleted, 1);
+        assert!(!out.contains("echo hello"));
+        assert!(out.contains("ls -la"));
     }
 }

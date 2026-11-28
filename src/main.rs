@@ -4,6 +4,7 @@ mod snapshot;
 mod ui;
 
 use std::io;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
@@ -24,10 +25,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Shared snapshot + a background collector thread that refreshes it every second.
     let shared: Arc<RwLock<snapshot::Snapshot>> =
         Arc::new(RwLock::new(snapshot::Snapshot::default()));
+    let force_logs = Arc::new(AtomicBool::new(false));
+    let force_cmds = Arc::new(AtomicBool::new(false));
     {
         let shared = Arc::clone(&shared);
+        let force_logs = Arc::clone(&force_logs);
+        let force_cmds = Arc::clone(&force_cmds);
         let (usbmon, usbmon_avail) = collect::spawn_usbmon_reader();
-        std::thread::spawn(move || snapshot::run_collector(shared, usbmon, usbmon_avail));
+        std::thread::spawn(move || {
+            snapshot::run_collector(shared, usbmon, usbmon_avail, force_logs, force_cmds)
+        });
     }
 
     // Enter alternate screen + raw mode.
@@ -37,7 +44,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let backend = ratatui::backend::CrosstermBackend::new(stdout);
     let mut terminal = ratatui::Terminal::new(backend)?;
 
-    let mut app = app::App::new();
+    let mut app = app::App::new(force_logs, force_cmds);
     let res = run(&mut terminal, &mut app, &shared);
 
     // Restore terminal state.
