@@ -740,18 +740,35 @@ fn iso_day_time(ts: &str) -> (String, String) {
 /// newest first. Empty when journald is unavailable or unreadable.
 pub fn read_journal_logs() -> Vec<(String, String, String, String)> {
     let out = match Command::new("journalctl")
-        .args(["-b", "--no-pager", "-n", "500", "-o", "short-iso"])
+        .args(["-b", "--no-pager", "-o", "short-iso"])
         .output()
     {
         Ok(o) if o.status.success() => o,
         _ => return Vec::new(),
     };
     let s = String::from_utf8_lossy(&out.stdout);
-    let mut logs = Vec::new();
+    let mut logs: Vec<(String, String, String, String)> = Vec::new();
     for line in s.lines() {
         // "2026-11-28T16:25:22+0800 hostname unit[pid]: message"
         let f: Vec<&str> = line.splitn(4, ' ').collect();
         if f.len() < 3 {
+            continue;
+        }
+        // A real entry starts with a short-iso timestamp "YYYY-MM-DDTHH:MM:SS".
+        let is_ts = f[0].as_bytes().len() >= 19
+            && f[0].as_bytes()[0].is_ascii_digit()
+            && f[0].as_bytes()[4] == b'-'
+            && f[0].as_bytes()[7] == b'-'
+            && f[0].as_bytes()[10] == b'T';
+        if !is_ts {
+            // Continuation line of a multi-line message: append to previous entry.
+            let text = line.trim();
+            if !text.is_empty() {
+                if let Some(last) = logs.last_mut() {
+                    last.3.push(' ');
+                    last.3.push_str(text);
+                }
+            }
             continue;
         }
         let (day, time) = iso_day_time(f[0]);

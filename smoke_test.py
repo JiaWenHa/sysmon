@@ -142,3 +142,14 @@ if __name__ == '__main__':
     show('commands delete confirm',
          run_scenario([(1.0, '0'), (2.5, 'd'), (3.0, 'x')],
                       snapshot_at=3.5, quit_at=4.5))
+
+
+    # 18. Help exit: '?' opens help, 'q' must CLOSE help (not quit), then '5' still works
+    show('help exit (q closes help, not quit)',
+         run_scenario([(1.0, '?'), (2.5, 'q'), (3.0, '5')],
+                      snapshot_at=4.5, quit_at=5.5))
+
+    # 19. Logs date picker: '9' then 'd' must show MULTIPLE days (not just one)
+    show('logs date picker multi-day',
+         run_scenario([(1.0, '9'), (2.5, 'd')],
+                      snapshot_at=4.5, quit_at=5.5))

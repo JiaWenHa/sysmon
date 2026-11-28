@@ -246,6 +246,17 @@ impl App {
         if ctrl && key.code == KeyCode::Char('c') {
             return true;
         }
+        // Help overlay is modal: Esc / q / ? close it and return to the page
+        // underneath (they must NOT quit the app here).
+        if self.show_help {
+            match key.code {
+                KeyCode::Char('q') | KeyCode::Esc | KeyCode::Char('?') => {
+                    self.show_help = false;
+                }
+                _ => {}
+            }
+            return false;
+        }
         if self.input != InputMode::None {
             return self.handle_input(key);
         }

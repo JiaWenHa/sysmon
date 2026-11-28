@@ -790,19 +790,57 @@ fn draw_usb(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
 fn draw_logs(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
     let s = &app.snapshot;
     let filter = app.log_filter.to_lowercase();
+
+    // Collect matching indices first (cheap pass; no Line building yet).
+    let idxs: Vec<usize> = s
+        .logs
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| {
+            filter.is_empty()
+                || l.unit.to_lowercase().contains(&filter)
+                || l.message.to_lowercase().contains(&filter)
+        })
+        .map(|(i, _)| i)
+        .collect();
+
+    let title = if filter.is_empty() {
+        format!(
+            " 系统日志（本次开机 · {} 条 · 新→旧）  /=搜索  g/G 跳转  ↑↓/jk 滚动 ",
+            s.logs.len()
+        )
+    } else {
+        format!(
+            " 系统日志（{} / {} 条）  过滤: {}  /=搜索  g/G 跳转  ↑↓/jk 滚动 ",
+            idxs.len(),
+            s.logs.len(),
+            app.log_filter
+        )
+    };
+    let block = Block::default().borders(Borders::ALL).title(title);
+    let inner = block.inner(area);
+    let visible = inner.height as usize;
+
     let mut lines: Vec<Line> = Vec::new();
-    let mut cur_day = String::new();
-    let mut matched = 0usize;
-    for l in &s.logs {
-        if !filter.is_empty()
-            && !l.unit.to_lowercase().contains(&filter)
-            && !l.message.to_lowercase().contains(&filter)
-        {
-            continue;
+    if idxs.is_empty() {
+        if filter.is_empty() {
+            lines.push(Line::from("未读取到日志（journald 不可用或当前用户无权限）。"));
+        } else {
+            lines.push(Line::from(format!("没有匹配「{}」的日志。", app.log_filter)));
         }
-        matched += 1;
-        if l.day != cur_day {
-            cur_day = l.day.clone();
+        frame.render_widget(Paragraph::new(lines).block(block), area);
+        return;
+    }
+
+    let max_scroll = idxs.len().saturating_sub(visible);
+    app.logs_scroll = app.logs_scroll.min(max_scroll);
+
+    // Build only the visible window (skip + take), keeping a day header on top.
+    let mut prev_day: Option<&str> = None;
+    for &idx in idxs.iter().skip(app.logs_scroll).take(visible) {
+        let l = &s.logs[idx];
+        if prev_day != Some(l.day.as_str()) {
+            prev_day = Some(l.day.as_str());
             lines.push(Line::from(Span::styled(
                 format!(" ── {} ── ", l.day),
                 Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD),
@@ -814,38 +852,8 @@ fn draw_logs(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
             Span::raw(l.message.clone()),
         ]));
     }
-    if lines.is_empty() {
-        if filter.is_empty() {
-            lines.push(Line::from("未读取到日志（journald 不可用或当前用户无权限）。"));
-        } else {
-            lines.push(Line::from(format!("没有匹配「{}」的日志。", app.log_filter)));
-        }
-    }
 
-    let title = if filter.is_empty() {
-        format!(
-            " 系统日志（本次开机 · {} 条 · 新→旧）  /=搜索  g/G 跳转  ↑↓/jk 滚动 ",
-            s.logs.len()
-        )
-    } else {
-        format!(
-            " 系统日志（{} / {} 条）  过滤: {}  /=搜索  g/G 跳转  ↑↓/jk 滚动 ",
-            matched,
-            s.logs.len(),
-            app.log_filter
-        )
-    };
-    let block = Block::default().borders(Borders::ALL).title(title);
-    let inner = block.inner(area);
-    let visible = inner.height as usize;
-    let max_scroll = lines.len().saturating_sub(visible);
-    app.logs_scroll = app.logs_scroll.min(max_scroll);
-    frame.render_widget(
-        Paragraph::new(lines)
-            .block(block)
-            .scroll((app.logs_scroll as u16, 0)),
-        area,
-    );
+    frame.render_widget(Paragraph::new(lines).block(block), area);
 }
 
 // ---------------------------------------------------------------------------
