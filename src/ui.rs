@@ -78,6 +78,8 @@ pub fn draw(frame: &mut ratatui::Frame<'_>, app: &mut App) {
             Span::raw(" 切换   "),
             Span::styled("↑↓/j k", Style::default().fg(Color::Cyan)),
             Span::raw(" 滚动   "),
+            Span::styled("g/G", Style::default().fg(Color::Cyan)),
+            Span::raw(" 跳转   "),
             Span::styled("Enter", Style::default().fg(Color::Cyan)),
             Span::raw(" 详情   "),
             Span::styled("/", Style::default().fg(Color::Cyan)),
@@ -785,9 +787,18 @@ fn draw_usb(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
 
 fn draw_logs(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
     let s = &app.snapshot;
+    let filter = app.log_filter.to_lowercase();
     let mut lines: Vec<Line> = Vec::new();
     let mut cur_day = String::new();
+    let mut matched = 0usize;
     for l in &s.logs {
+        if !filter.is_empty()
+            && !l.unit.to_lowercase().contains(&filter)
+            && !l.message.to_lowercase().contains(&filter)
+        {
+            continue;
+        }
+        matched += 1;
         if l.day != cur_day {
             cur_day = l.day.clone();
             lines.push(Line::from(Span::styled(
@@ -802,13 +813,27 @@ fn draw_logs(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
         ]));
     }
     if lines.is_empty() {
-        lines.push(Line::from("未读取到日志（journald 不可用或当前用户无权限）。"));
+        if filter.is_empty() {
+            lines.push(Line::from("未读取到日志（journald 不可用或当前用户无权限）。"));
+        } else {
+            lines.push(Line::from(format!("没有匹配「{}」的日志。", app.log_filter)));
+        }
     }
 
-    let block = Block::default().borders(Borders::ALL).title(format!(
-        " 系统日志（本次开机 · {} 条 · 新→旧）  ↑↓/jk 滚动 ",
-        s.logs.len()
-    ));
+    let title = if filter.is_empty() {
+        format!(
+            " 系统日志（本次开机 · {} 条 · 新→旧）  /=搜索  g/G 跳转  ↑↓/jk 滚动 ",
+            s.logs.len()
+        )
+    } else {
+        format!(
+            " 系统日志（{} / {} 条）  过滤: {}  /=搜索  g/G 跳转  ↑↓/jk 滚动 ",
+            matched,
+            s.logs.len(),
+            app.log_filter
+        )
+    };
+    let block = Block::default().borders(Borders::ALL).title(title);
     let inner = block.inner(area);
     let visible = inner.height as usize;
     let max_scroll = lines.len().saturating_sub(visible);
@@ -833,7 +858,14 @@ fn draw_commands(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
     }
     let mut lines: Vec<Line> = Vec::new();
     let mut cur_day = String::new();
+    let mut matched = 0usize;
     for c in &s.commands {
+        if let Some(f) = &app.cmd_day_filter {
+            if *f != c.day {
+                continue;
+            }
+        }
+        matched += 1;
         if c.day != cur_day {
             cur_day = c.day.clone();
             let n = counts.get(c.day.as_str()).copied().unwrap_or(0);
@@ -849,13 +881,25 @@ fn draw_commands(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
         ]));
     }
     if lines.is_empty() {
-        lines.push(Line::from("未读取到命令历史（无 .bash_history / .zsh_history 或权限不足）。"));
+        if app.cmd_day_filter.is_none() {
+            lines.push(Line::from("未读取到命令历史（无 .bash_history / .zsh_history 或权限不足）。"));
+        } else {
+            lines.push(Line::from("该日期没有命令记录。"));
+        }
     }
 
-    let block = Block::default().borders(Borders::ALL).title(format!(
-        " 命令历史（按天 · {} 条 · 新→旧）  ↑↓/jk 滚动 ",
-        s.commands.len()
-    ));
+    let title = match &app.cmd_day_filter {
+        None => format!(
+            " 命令历史（按天 · {} 条 · 新→旧）  d=选择日期  g/G 跳转  ↑↓/jk 滚动 ",
+            s.commands.len()
+        ),
+        Some(day) => format!(
+            " 命令历史（仅 {} · {} 条）  d=选择日期  a=显示全部  ↑↓/jk 滚动 ",
+            day,
+            matched
+        ),
+    };
+    let block = Block::default().borders(Borders::ALL).title(title);
     let inner = block.inner(area);
     let visible = inner.height as usize;
     let max_scroll = lines.len().saturating_sub(visible);
@@ -884,8 +928,10 @@ fn draw_help(frame: &mut ratatui::Frame<'_>, area: Rect) {
         Line::from(vec![key("?"), Span::raw("  显示 / 隐藏帮助")]),
         Line::from(vec![key("↑ ↓ / j k"), Span::raw("  滚动 / 移动选中项")]),
         Line::from(vec![key("PgUp / PgDn / Home / End"), Span::raw("  翻页 / 跳转")]),
+        Line::from(vec![key("g / G"), Span::raw("  跳转到开头 / 结尾")]),
         Line::from(vec![key("Enter"), Span::raw("  打开选中项详情")]),
-        Line::from(vec![key("进程/服务页 / 或 f"), Span::raw("  搜索过滤当前列表")]),
+        Line::from(vec![key("进程/服务/日志页 / 或 f"), Span::raw("  搜索过滤当前列表")]),
+        Line::from(vec![key("命令页 d / a"), Span::raw("  选择日期显示 / 显示全部")]),
         Line::from(vec![key("进程页 c / m / p / n"), Span::raw("  按 CPU / 内存 / PID / 名称 排序")]),
         Line::from(vec![key("进程详情 s / r"), Span::raw("  发送信号 / 调整 nice 优先级")]),
         Line::from(vec![key("网络页 e"), Span::raw("  编辑网络配置（需 sudo）")]),
@@ -915,6 +961,7 @@ fn input_prompt_line(app: &App) -> Line<'static> {
         InputMode::Search => {
             let label = match app.tab {
                 Tab::Processes => " 搜索进程: ",
+                Tab::Logs => " 搜索日志: ",
                 _ => " 搜索服务: ",
             };
             Line::from(vec![
@@ -955,8 +1002,58 @@ fn draw_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
         Popup::Service { .. } => draw_service_popup(frame, area, app),
         Popup::Process { .. } => draw_process_popup(frame, area, app),
         Popup::NetEdit { .. } => draw_net_edit_popup(frame, area, app),
+        Popup::DayPicker { .. } => draw_day_picker_popup(frame, area, app),
         Popup::None => {}
     }
+}
+
+fn draw_day_picker_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
+    let Popup::DayPicker { days, selected } = &app.popup else {
+        return;
+    };
+    let mut lines: Vec<Line> = Vec::new();
+    if days.is_empty() {
+        lines.push(Line::from("未读取到命令历史。"));
+    } else {
+        for (i, (d, n)) in days.iter().enumerate() {
+            let style = if i == *selected {
+                Style::default().bg(Color::Cyan).fg(Color::Black)
+            } else {
+                Style::default().fg(Color::White)
+            };
+            lines.push(Line::from(Span::styled(
+                format!(
+                    "{}{} ({} 条)",
+                    if i == *selected { "◀ " } else { "  " },
+                    d,
+                    n
+                ),
+                style,
+            )));
+        }
+    }
+
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .title(format!(
+            " 选择日期（{} 天）  Enter 确认  a 全部  Esc 取消 ",
+            days.len()
+        ))
+        .border_style(Style::default().fg(Color::Cyan));
+    let h = (days.len() as u16 + 2).min(area.height);
+    let popup_area = centered_rect(44, h, area);
+    let inner = block.inner(popup_area);
+    let visible = inner.height as usize;
+    let eff_scroll = if days.len() > visible {
+        selected
+            .saturating_sub(visible / 2)
+            .min(days.len() - visible)
+    } else {
+        0
+    };
+    let shown: Vec<Line> = lines.into_iter().skip(eff_scroll).take(visible).collect();
+    frame.render_widget(Clear, popup_area);
+    frame.render_widget(Paragraph::new(shown).block(block), popup_area);
 }
 
 fn draw_service_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {

@@ -115,3 +115,19 @@ if __name__ == '__main__':
     # 12. Network edit popup: '7' then 'e'
     show('network edit popup',
          run_scenario([(1.0, '7'), (2.5, 'e')], snapshot_at=4.5, quit_at=5.5))
+
+
+    # 13. Logs keyword filter: '9' then '/' then type 'systemd'
+    show('logs filter systemd',
+         run_scenario([(1.0, '9'), (2.5, '/'), (2.7, 's'), (2.8, 'y'), (2.9, 's'),
+                       (3.0, 't'), (3.1, 'e'), (3.2, 'm'), (3.3, 'd')],
+                      snapshot_at=5.0, quit_at=6.0))
+
+    # 14. Commands date picker popup: '0' then 'd'
+    show('commands date picker',
+         run_scenario([(1.0, '0'), (2.5, 'd')], snapshot_at=4.5, quit_at=5.5))
+
+    # 15. Commands date select (pick first day): '0' then 'd' then Enter, then 'G'
+    show('commands day selected + G',
+         run_scenario([(1.0, '0'), (2.5, 'd'), (3.0, '\r'), (3.5, 'G')],
+                      snapshot_at=5.0, quit_at=6.0))

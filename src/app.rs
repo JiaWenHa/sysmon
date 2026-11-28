@@ -126,6 +126,10 @@ pub enum Popup {
         dns: String,
         msg: Option<String>,
     },
+    DayPicker {
+        days: Vec<(String, usize)>,
+        selected: usize,
+    },
 }
 
 /// Sort processes by the given key and apply a case-insensitive filter on
@@ -191,6 +195,8 @@ pub struct App {
     pub cmds_scroll: usize,
     pub net_selected: usize,
     pub net_field: usize,
+    pub log_filter: String,
+    pub cmd_day_filter: Option<String>,
 }
 
 impl App {
@@ -214,6 +220,8 @@ impl App {
             cmds_scroll: 0,
             net_selected: 0,
             net_field: 0,
+            log_filter: String::new(),
+            cmd_day_filter: None,
         }
     }
 
@@ -281,8 +289,8 @@ impl App {
             }
             KeyCode::PageUp => self.proc_selected = self.proc_selected.saturating_sub(10),
             KeyCode::PageDown => self.proc_selected = self.proc_selected.saturating_add(10),
-            KeyCode::Home => self.proc_selected = 0,
-            KeyCode::End => self.proc_selected = usize::MAX,
+            KeyCode::Home | KeyCode::Char('g') => self.proc_selected = 0,
+            KeyCode::End | KeyCode::Char('G') => self.proc_selected = usize::MAX,
             KeyCode::Enter => self.open_proc_detail(),
             _ => {}
         }
@@ -304,8 +312,8 @@ impl App {
             }
             KeyCode::PageUp => self.svc_selected = self.svc_selected.saturating_sub(10),
             KeyCode::PageDown => self.svc_selected = self.svc_selected.saturating_add(10),
-            KeyCode::Home => self.svc_selected = 0,
-            KeyCode::End => self.svc_selected = usize::MAX,
+            KeyCode::Home | KeyCode::Char('g') => self.svc_selected = 0,
+            KeyCode::End | KeyCode::Char('G') => self.svc_selected = usize::MAX,
             KeyCode::Enter => self.open_svc_detail(),
             _ => {}
         }
@@ -320,8 +328,8 @@ impl App {
                 let max = self.snapshot.net.len().saturating_sub(1);
                 self.net_selected = (self.net_selected + 1).min(max);
             }
-            KeyCode::Home => self.net_selected = 0,
-            KeyCode::End => self.net_selected = self.snapshot.net.len().saturating_sub(1),
+            KeyCode::Home | KeyCode::Char('g') => self.net_selected = 0,
+            KeyCode::End | KeyCode::Char('G') => self.net_selected = self.snapshot.net.len().saturating_sub(1),
             KeyCode::Char('e') | KeyCode::Enter => self.open_net_edit(),
             _ => {}
         }
@@ -329,6 +337,11 @@ impl App {
 
     fn handle_logs_key(&mut self, key: &KeyEvent) {
         match key.code {
+            KeyCode::Char('/') | KeyCode::Char('f') => {
+                self.input = InputMode::Search;
+                self.input_buf = self.log_filter.clone();
+                self.logs_scroll = 0;
+            }
             KeyCode::Up | KeyCode::Char('k') => {
                 self.logs_scroll = self.logs_scroll.saturating_sub(1)
             }
@@ -337,14 +350,21 @@ impl App {
             }
             KeyCode::PageUp => self.logs_scroll = self.logs_scroll.saturating_sub(10),
             KeyCode::PageDown => self.logs_scroll = self.logs_scroll.saturating_add(10),
-            KeyCode::Home => self.logs_scroll = 0,
-            KeyCode::End => self.logs_scroll = usize::MAX,
+            KeyCode::Home | KeyCode::Char('g') => self.logs_scroll = 0,
+            KeyCode::End | KeyCode::Char('G') => self.logs_scroll = usize::MAX,
             _ => {}
         }
     }
 
     fn handle_cmds_key(&mut self, key: &KeyEvent) {
         match key.code {
+            KeyCode::Char('d') => self.open_day_picker(),
+            KeyCode::Char('a') => {
+                if self.cmd_day_filter.is_some() {
+                    self.cmd_day_filter = None;
+                    self.cmds_scroll = 0;
+                }
+            }
             KeyCode::Up | KeyCode::Char('k') => {
                 self.cmds_scroll = self.cmds_scroll.saturating_sub(1)
             }
@@ -353,8 +373,8 @@ impl App {
             }
             KeyCode::PageUp => self.cmds_scroll = self.cmds_scroll.saturating_sub(10),
             KeyCode::PageDown => self.cmds_scroll = self.cmds_scroll.saturating_add(10),
-            KeyCode::Home => self.cmds_scroll = 0,
-            KeyCode::End => self.cmds_scroll = usize::MAX,
+            KeyCode::Home | KeyCode::Char('g') => self.cmds_scroll = 0,
+            KeyCode::End | KeyCode::Char('G') => self.cmds_scroll = usize::MAX,
             _ => {}
         }
     }
@@ -437,9 +457,88 @@ impl App {
         }
     }
 
+    fn open_day_picker(&mut self) {
+        let mut days: Vec<(String, usize)> = Vec::new();
+        for c in &self.snapshot.commands {
+            match days.last_mut() {
+                Some((d, n)) if *d == c.day => *n += 1,
+                _ => days.push((c.day.clone(), 1)),
+            }
+        }
+        let selected = self
+            .cmd_day_filter
+            .as_ref()
+            .and_then(|f| days.iter().position(|(d, _)| d == f))
+            .unwrap_or(0);
+        self.popup = Popup::DayPicker { days, selected };
+    }
+
+    fn handle_day_picker_key(&mut self, key: &KeyEvent) -> bool {
+        let max = match &self.popup {
+            Popup::DayPicker { days, .. } => days.len().saturating_sub(1),
+            _ => return false,
+        };
+        match key.code {
+            KeyCode::Esc | KeyCode::Char('q') => self.popup = Popup::None,
+            KeyCode::Up | KeyCode::Char('k') => {
+                if let Popup::DayPicker { selected, .. } = &mut self.popup {
+                    *selected = selected.saturating_sub(1);
+                }
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                if let Popup::DayPicker { selected, .. } = &mut self.popup {
+                    *selected = (*selected + 1).min(max);
+                }
+            }
+            KeyCode::PageUp => {
+                if let Popup::DayPicker { selected, .. } = &mut self.popup {
+                    *selected = selected.saturating_sub(10);
+                }
+            }
+            KeyCode::PageDown => {
+                if let Popup::DayPicker { selected, .. } = &mut self.popup {
+                    *selected = (*selected + 10).min(max);
+                }
+            }
+            KeyCode::Home | KeyCode::Char('g') => {
+                if let Popup::DayPicker { selected, .. } = &mut self.popup {
+                    *selected = 0;
+                }
+            }
+            KeyCode::End | KeyCode::Char('G') => {
+                if let Popup::DayPicker { selected, .. } = &mut self.popup {
+                    *selected = max;
+                }
+            }
+            KeyCode::Enter => {
+                let day = match &self.popup {
+                    Popup::DayPicker { days, selected, .. } => {
+                        days.get(*selected).map(|(d, _)| d.clone())
+                    }
+                    _ => None,
+                };
+                if let Some(d) = day {
+                    self.cmd_day_filter = Some(d);
+                    self.cmds_scroll = 0;
+                }
+                self.popup = Popup::None;
+            }
+            KeyCode::Char('a') => {
+                self.cmd_day_filter = None;
+                self.cmds_scroll = 0;
+                self.popup = Popup::None;
+            }
+            _ => {}
+        }
+        false
+    }
+
     fn handle_popup_key(&mut self, key: &KeyEvent) -> bool {
         if matches!(self.popup, Popup::NetEdit { .. }) {
             return self.handle_net_edit_key(key);
+        }
+        if matches!(self.popup, Popup::DayPicker { .. }) {
+            return self.handle_day_picker_key(key);
         }
         match key.code {
             KeyCode::Esc | KeyCode::Char('q') => self.popup = Popup::None,
@@ -447,8 +546,8 @@ impl App {
             KeyCode::Down | KeyCode::Char('j') => self.popup_scroll_saturating_add(1),
             KeyCode::PageUp => self.popup_scroll_saturating_sub(10),
             KeyCode::PageDown => self.popup_scroll_saturating_add(10),
-            KeyCode::Home => self.popup_scroll_to(0),
-            KeyCode::End => self.popup_scroll_to(usize::MAX),
+            KeyCode::Home | KeyCode::Char('g') => self.popup_scroll_to(0),
+            KeyCode::End | KeyCode::Char('G') => self.popup_scroll_to(usize::MAX),
             KeyCode::Char('s') => {
                 if let Popup::Process { pid, .. } = &self.popup {
                     self.kill_pid = Some(*pid);
@@ -547,7 +646,7 @@ impl App {
         match &mut self.popup {
             Popup::Service { scroll, .. } => *scroll = scroll.saturating_sub(n),
             Popup::Process { scroll, .. } => *scroll = scroll.saturating_sub(n),
-            Popup::NetEdit { .. } => {}
+            Popup::NetEdit { .. } | Popup::DayPicker { .. } => {}
             Popup::None => {}
         }
     }
@@ -556,7 +655,7 @@ impl App {
         match &mut self.popup {
             Popup::Service { scroll, .. } => *scroll = scroll.saturating_add(n),
             Popup::Process { scroll, .. } => *scroll = scroll.saturating_add(n),
-            Popup::NetEdit { .. } => {}
+            Popup::NetEdit { .. } | Popup::DayPicker { .. } => {}
             Popup::None => {}
         }
     }
@@ -565,7 +664,7 @@ impl App {
         match &mut self.popup {
             Popup::Service { scroll, .. } => *scroll = n,
             Popup::Process { scroll, .. } => *scroll = n,
-            Popup::NetEdit { .. } => {}
+            Popup::NetEdit { .. } | Popup::DayPicker { .. } => {}
             Popup::None => {}
         }
     }
@@ -577,6 +676,7 @@ impl App {
                     match self.tab {
                         Tab::Processes => self.proc_filter.clear(),
                         Tab::Services => self.svc_filter.clear(),
+                        Tab::Logs => self.log_filter.clear(),
                         _ => {}
                     }
                 }
@@ -633,6 +733,10 @@ impl App {
                 self.svc_filter = self.input_buf.clone();
                 self.svc_selected = 0;
                 self.svc_scroll = 0;
+            }
+            Tab::Logs => {
+                self.log_filter = self.input_buf.clone();
+                self.logs_scroll = 0;
             }
             _ => {}
         }
