@@ -72,6 +72,7 @@ pub struct DiskIo {
 #[derive(Clone)]
 pub struct NetInfo {
     pub iface: String,
+    pub ip: String,
     pub rx_bytes_s: f64,
     pub tx_bytes_s: f64,
     pub rx_total: u64,
@@ -156,6 +157,7 @@ const PASSWD_INTERVAL: u64 = 60; // seconds
 const USB_INTERVAL: u64 = 5; // seconds
 const LOG_INTERVAL: u64 = 10; // seconds
 const CMD_INTERVAL: u64 = 30; // seconds
+const NET_IP_INTERVAL: u64 = 30; // seconds
 
 pub fn run_collector(
     shared: Arc<RwLock<Snapshot>>,
@@ -192,6 +194,8 @@ struct Collector {
 
     prev_net: HashMap<String, (u64, u64)>,
     prev_disk: HashMap<String, (u64, u64)>,
+    net_ip_at: u64,
+    last_net_ip: HashMap<String, String>,
 
     cpu_history: VecDeque<f64>,
     mem_history: VecDeque<f64>,
@@ -237,6 +241,8 @@ impl Collector {
             uid_cache_at: 0,
             prev_net: HashMap::new(),
             prev_disk: HashMap::new(),
+            net_ip_at: 0,
+            last_net_ip: HashMap::new(),
             cpu_history: VecDeque::new(),
             mem_history: VecDeque::new(),
             service_at: 0,
@@ -287,7 +293,7 @@ impl Collector {
         self.collect_processes(&mut snap, now);
         self.collect_services(&mut snap, now);
         self.collect_disks(&mut snap, now);
-        self.collect_io(&mut snap);
+        self.collect_io(&mut snap, now);
         self.collect_usb(&mut snap, now);
         self.collect_logs(&mut snap, now);
         self.collect_commands(&mut snap, now);
@@ -436,7 +442,13 @@ impl Collector {
         snap.disks = self.last_disks.clone();
     }
 
-    fn collect_io(&mut self, snap: &mut Snapshot) {
+    fn collect_io(&mut self, snap: &mut Snapshot, now: u64) {
+        // IP addresses change rarely; refresh them on a slow cadence.
+        if now.saturating_sub(self.net_ip_at) >= NET_IP_INTERVAL {
+            self.last_net_ip = collect::read_net_ips().into_iter().collect();
+            self.net_ip_at = now;
+        }
+
         // Network rates (bytes/sec over the 1s window).
         let nets = collect::read_net();
         let mut net_out = Vec::with_capacity(nets.len());
@@ -445,7 +457,8 @@ impl Collector {
             let (prx, ptx) = *self.prev_net.get(&iface).unwrap_or(&(rx, tx));
             new_prev_net.insert(iface.clone(), (rx, tx));
             net_out.push(NetInfo {
-                iface,
+                iface: iface.clone(),
+                ip: self.last_net_ip.get(&iface).cloned().unwrap_or_default(),
                 rx_bytes_s: rx.saturating_sub(prx) as f64,
                 tx_bytes_s: tx.saturating_sub(ptx) as f64,
                 rx_total: rx,

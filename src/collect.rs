@@ -393,6 +393,33 @@ pub fn read_net() -> Vec<(String, u64, u64, u64, u64)> {
     out
 }
 
+/// IPv4 addresses per interface as `(iface, "addr/prefix[, addr/prefix, ...]")`,
+/// sorted by interface name. Uses `ip -4 -o addr show` (iproute2, always present
+/// on Ubuntu). Returns empty on any error; callers treat that as "no IP info".
+pub fn read_net_ips() -> Vec<(String, String)> {
+    let mut map: HashMap<String, Vec<String>> = HashMap::new();
+    if let Ok(out) = Command::new("ip").args(["-4", "-o", "addr", "show"]).output() {
+        if out.status.success() {
+            let s = String::from_utf8_lossy(&out.stdout);
+            for line in s.lines() {
+                // "2: enp2s0    inet 192.168.3.68/24 brd ..."
+                let f: Vec<&str> = line.split_whitespace().collect();
+                if f.len() >= 4 && f[2] == "inet" {
+                    map.entry(f[1].to_string())
+                        .or_default()
+                        .push(f[3].to_string());
+                }
+            }
+        }
+    }
+    let mut out: Vec<(String, String)> = map
+        .into_iter()
+        .map(|(k, v)| (k, v.join(", ")))
+        .collect();
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
+}
+
 // ---------- USB ----------
 
 pub struct UsbRaw {

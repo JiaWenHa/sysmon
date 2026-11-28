@@ -649,14 +649,20 @@ fn draw_disks(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
 
 fn draw_network(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
     let s = &app.snapshot;
-    let header = Row::new(vec!["接口", "接收", "发送", "接收累计", "发送累计", "RX错误", "TX错误"])
+    let header = Row::new(vec!["接口", "IP地址", "接收", "发送", "接收累计", "发送累计", "RX错误", "TX错误"])
         .style(header_style());
     let rows: Vec<Row> = s
         .net
         .iter()
         .map(|n| {
+            let ip = if n.ip.is_empty() {
+                Span::styled("—", Style::default().fg(Color::DarkGray))
+            } else {
+                Span::styled(n.ip.clone(), Style::default().fg(Color::Yellow))
+            };
             Row::new(vec![
                 Cell::from(Span::styled(n.iface.clone(), Style::default().fg(Color::Cyan))),
+                Cell::from(ip),
                 Cell::from(Span::styled(fmt_rate(n.rx_bytes_s), Style::default().fg(Color::Green))),
                 Cell::from(Span::styled(fmt_rate(n.tx_bytes_s), Style::default().fg(Color::Yellow))),
                 Cell::from(fmt_bytes(n.rx_total)),
@@ -669,11 +675,12 @@ fn draw_network(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
     let table = Table::new(
         rows,
         [
-            Constraint::Length(14),
-            Constraint::Length(14),
-            Constraint::Length(14),
-            Constraint::Length(14),
-            Constraint::Length(14),
+            Constraint::Length(12),
+            Constraint::Length(26),
+            Constraint::Length(12),
+            Constraint::Length(12),
+            Constraint::Length(12),
+            Constraint::Length(12),
             Constraint::Length(8),
             Constraint::Length(8),
         ],
