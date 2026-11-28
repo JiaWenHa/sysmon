@@ -38,7 +38,6 @@ pub struct ProcInfo {
     pub state: char,
     pub cpu_pct: f32,
     pub rss: u64,
-    pub vsz: u64,
     pub threads: u64,
 }
 
@@ -389,7 +388,6 @@ impl Collector {
                 state: r.state,
                 cpu_pct,
                 rss: r.rss_pages * self.page_size,
-                vsz: r.vsz,
                 threads: r.threads,
             });
         }

@@ -179,7 +179,6 @@ pub struct ProcRaw {
     pub utime: u64,
     pub stime: u64,
     pub rss_pages: u64,
-    pub vsz: u64,
     pub threads: u64,
 }
 
@@ -207,7 +206,7 @@ pub fn read_processes() -> Vec<ProcRaw> {
         let rest = &stat[close + 2..]; // skip ')' and the single space before state
         let fields: Vec<&str> = rest.split_whitespace().collect();
         // rest[0]=state(f3), rest[11]=utime(f14), rest[12]=stime(f15),
-        // rest[17]=num_threads(f20), rest[20]=vsize(f23), rest[21]=rss(f24)
+        // rest[17]=num_threads(f20), rest[21]=rss(f24)
         if fields.len() < 22 {
             continue;
         }
@@ -215,7 +214,6 @@ pub fn read_processes() -> Vec<ProcRaw> {
         let utime = fields[11].parse().unwrap_or(0);
         let stime = fields[12].parse().unwrap_or(0);
         let threads = fields[17].parse().unwrap_or(0);
-        let vsz = fields[20].parse().unwrap_or(0);
         let rss = fields[21].parse().unwrap_or(0);
         out.push(ProcRaw {
             pid,
@@ -225,7 +223,6 @@ pub fn read_processes() -> Vec<ProcRaw> {
             utime,
             stime,
             rss_pages: rss,
-            vsz,
             threads,
         });
     }

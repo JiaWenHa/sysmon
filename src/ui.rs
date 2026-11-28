@@ -419,13 +419,13 @@ fn draw_processes(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
 
     let block = Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(if app.proc_filter.is_empty() {
         format!(
-            " 进程 ({} 个 · 按 {} 排序)  /=搜索  Enter=详情  ",
+            " 进程 ({} 个 · 按 {} 排序)  c/m/p/n 排序  /=搜索  Enter=详情  ",
             procs.len(),
             sort_label(app.proc_sort)
         )
     } else {
         format!(
-            " 进程 ({} 个 · 按 {} 排序)  过滤: {}  /=搜索  Enter=详情  ",
+            " 进程 ({} 个 · 按 {} 排序)  c/m/p/n 排序  过滤: {}  /=搜索  Enter=详情  ",
             procs.len(),
             sort_label(app.proc_sort),
             app.proc_filter
@@ -453,7 +453,7 @@ fn draw_processes(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
     let selected = app.proc_selected;
 
     let header = Row::new(vec![
-        "PID", "用户", "CPU%", "内存%", "RSS", "VSZ", "状态", "线程", "命令",
+        "PID", "用户", "CPU%", "内存%", "RSS", "状态", "线程", "命令",
     ])
     .style(header_style());
     let widths = [
@@ -461,7 +461,6 @@ fn draw_processes(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
         Constraint::Length(10),
         Constraint::Length(7),
         Constraint::Length(7),
-        Constraint::Length(10),
         Constraint::Length(10),
         Constraint::Length(4),
         Constraint::Length(5),
@@ -483,7 +482,6 @@ fn draw_processes(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
                 )),
                 Cell::from(format!("{:.1}", mem_p)),
                 Cell::from(fmt_bytes(p.rss)),
-                Cell::from(fmt_bytes(p.vsz)),
                 Cell::from(Span::styled(
                     p.state.to_string(),
                     Style::default().fg(state_color(p.state)),
@@ -1233,7 +1231,6 @@ fn draw_process_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
         state,
         cpu_pct,
         rss,
-        vsz,
         threads,
         detail,
         scroll,
@@ -1257,10 +1254,9 @@ fn draw_process_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
             ),
             Span::styled(
                 format!(
-                    "   CPU: {:.1}%   内存: {}   虚拟内存: {}",
+                    "   CPU: {:.1}%   内存: {}",
                     cpu_pct,
-                    fmt_bytes(*rss),
-                    fmt_bytes(*vsz)
+                    fmt_bytes(*rss)
                 ),
                 Style::default().fg(MAC_YELLOW),
             ),
