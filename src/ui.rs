@@ -7,7 +7,7 @@ use ratatui::{
     style::{Color, Modifier, Style},
     text::{Line, Span},
     widgets::{
-        Bar, BarChart, BarGroup, Block, Borders, Cell, Clear, Gauge, Paragraph, Row, Sparkline,
+        Bar, BarChart, BarGroup, Block, Borders, BorderType, Cell, Clear, Gauge, Paragraph, Row, Sparkline,
         Table, Tabs,
     },
 };
@@ -16,6 +16,18 @@ use crate::app::{
     sorted_processes, sorted_services, App, DayPickerKind, InputMode, Popup, ProcSort, Tab,
 };
 use crate::snapshot::Snapshot;
+
+
+// macOS design palette (dark-mode system colors).
+const MAC_BLUE: Color = Color::Rgb(0x0A, 0x84, 0xFF);
+const MAC_GREEN: Color = Color::Rgb(0x30, 0xD1, 0x58);
+const MAC_RED: Color = Color::Rgb(0xFF, 0x45, 0x3A);
+const MAC_ORANGE: Color = Color::Rgb(0xFF, 0x9F, 0x0A);
+const MAC_YELLOW: Color = Color::Rgb(0xFF, 0xD6, 0x0A);
+const MAC_PURPLE: Color = Color::Rgb(0xBF, 0x5A, 0xF2);
+const MAC_GRAY: Color = Color::Rgb(0x98, 0x98, 0x9D);
+const MAC_DIM: Color = Color::Rgb(0x63, 0x63, 0x66);
+const MAC_WHITE: Color = Color::Rgb(0xF2, 0xF2, 0xF7);
 
 // ---------------------------------------------------------------------------
 // Main dispatcher
@@ -38,17 +50,17 @@ pub fn draw(frame: &mut ratatui::Frame<'_>, app: &mut App) {
         .iter()
         .map(|t| {
             let style = if *t == app.tab {
-                Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)
+                Style::default().fg(MAC_BLUE).add_modifier(Modifier::BOLD)
             } else {
-                Style::default().fg(Color::DarkGray)
+                Style::default().fg(MAC_DIM)
             };
             Line::from(Span::styled(format!(" {} ", t.title()), style))
         })
         .collect();
     let tabs = Tabs::new(titles)
         .select(app.tab.index())
-        .highlight_style(Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD))
-        .divider(Span::raw("│"));
+        .highlight_style(Style::default().fg(MAC_BLUE).add_modifier(Modifier::BOLD))
+        .divider(Span::styled(" · ", Style::default().fg(MAC_DIM)));
     frame.render_widget(tabs, chunks[0]);
 
     // Page content
@@ -68,29 +80,29 @@ pub fn draw(frame: &mut ratatui::Frame<'_>, app: &mut App) {
     // Bottom bar: input prompt while typing, otherwise help.
     if app.input != InputMode::None {
         frame.render_widget(
-            Paragraph::new(input_prompt_line(app)).style(Style::default().fg(Color::Yellow)),
+            Paragraph::new(input_prompt_line(app)).style(Style::default().fg(MAC_YELLOW)),
             chunks[2],
         );
     } else {
         let help = Line::from(vec![
             Span::raw(" "),
-            Span::styled("q", Style::default().fg(Color::Cyan)),
+            Span::styled("q", Style::default().fg(MAC_BLUE)),
             Span::raw(" 退出   "),
-            Span::styled("Tab/1-0", Style::default().fg(Color::Cyan)),
+            Span::styled("Tab/1-0", Style::default().fg(MAC_BLUE)),
             Span::raw(" 切换   "),
-            Span::styled("↑↓/j k", Style::default().fg(Color::Cyan)),
+            Span::styled("↑↓/j k", Style::default().fg(MAC_BLUE)),
             Span::raw(" 滚动   "),
-            Span::styled("g/G", Style::default().fg(Color::Cyan)),
+            Span::styled("g/G", Style::default().fg(MAC_BLUE)),
             Span::raw(" 跳转   "),
-            Span::styled("Enter", Style::default().fg(Color::Cyan)),
+            Span::styled("Enter", Style::default().fg(MAC_BLUE)),
             Span::raw(" 详情   "),
-            Span::styled("/", Style::default().fg(Color::Cyan)),
+            Span::styled("/", Style::default().fg(MAC_BLUE)),
             Span::raw(" 搜索   "),
-            Span::styled("?", Style::default().fg(Color::Cyan)),
+            Span::styled("?", Style::default().fg(MAC_BLUE)),
             Span::raw(" 帮助"),
         ]);
         frame.render_widget(
-            Paragraph::new(help).style(Style::default().fg(Color::Gray)),
+            Paragraph::new(help).style(Style::default().fg(MAC_GRAY)),
             chunks[2],
         );
     }
@@ -118,7 +130,7 @@ fn draw_overview(frame: &mut ratatui::Frame<'_>, area: Rect, s: &Snapshot) {
     let info = Line::from(vec![
         Span::styled(
             format!(" {} ", s.hostname),
-            Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD),
+            Style::default().fg(MAC_BLUE).add_modifier(Modifier::BOLD),
         ),
         Span::raw(format!(
             "{}  内核 {}  已运行 {}  负载 {:.2} {:.2} {:.2}  采集于 {}",
@@ -132,7 +144,7 @@ fn draw_overview(frame: &mut ratatui::Frame<'_>, area: Rect, s: &Snapshot) {
         )),
     ]);
     frame.render_widget(
-        Paragraph::new(info).block(Block::default().borders(Borders::ALL).title(" 系统信息 ")),
+        Paragraph::new(info).block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(" 系统信息 ")),
         rows[0],
     );
 
@@ -152,8 +164,8 @@ fn draw_overview(frame: &mut ratatui::Frame<'_>, area: Rect, s: &Snapshot) {
         .split(cols[0]);
 
     let cpu_gauge = Gauge::default()
-        .block(Block::default().borders(Borders::ALL).title(" CPU 总利用率 "))
-        .gauge_style(Style::default().fg(pct_color(s.cpu_total)).bg(Color::DarkGray))
+        .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(" CPU 总利用率 "))
+        .gauge_style(Style::default().fg(pct_color(s.cpu_total)).bg(MAC_DIM))
         .ratio((s.cpu_total as f64 / 100.0).clamp(0.0, 1.0))
         .label(Span::raw(format!(
             "{:.1}%  ({} 核心)",
@@ -165,10 +177,10 @@ fn draw_overview(frame: &mut ratatui::Frame<'_>, area: Rect, s: &Snapshot) {
     let cpu_hist: Vec<u64> = s.cpu_history.iter().map(|x| x.round() as u64).collect();
     let cpu_max = cpu_hist.iter().copied().max().unwrap_or(0).max(10);
     let cpu_spark = Sparkline::default()
-        .block(Block::default().borders(Borders::ALL).title(" CPU 历史 "))
+        .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(" CPU 历史 "))
         .data(&cpu_hist)
         .max(cpu_max)
-        .style(Style::default().fg(Color::Cyan));
+        .style(Style::default().fg(MAC_BLUE));
     frame.render_widget(cpu_spark, left[1]);
 
     frame.render_widget(core_barchart(s, " 每核心利用率 "), left[2]);
@@ -188,30 +200,30 @@ fn draw_overview(frame: &mut ratatui::Frame<'_>, area: Rect, s: &Snapshot) {
     let mem_gauge = Gauge::default()
         .block(
             Block::default()
-                .borders(Borders::ALL)
+                .borders(Borders::ALL).border_type(BorderType::Rounded)
                 .title(format!(" 内存 {} / {} ", fmt_bytes(s.mem.used), fmt_bytes(s.mem.total))),
         )
-        .gauge_style(Style::default().fg(pct_color(mem_pct)).bg(Color::DarkGray))
+        .gauge_style(Style::default().fg(pct_color(mem_pct)).bg(MAC_DIM))
         .ratio((mem_pct as f64 / 100.0).clamp(0.0, 1.0))
         .label(Span::raw(format!("{:.1}%", mem_pct)));
     frame.render_widget(mem_gauge, right[0]);
 
     let mem_hist: Vec<u64> = s.mem_history.iter().map(|x| x.round() as u64).collect();
     let mem_spark = Sparkline::default()
-        .block(Block::default().borders(Borders::ALL).title(" 内存历史 "))
+        .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(" 内存历史 "))
         .data(&mem_hist)
         .max(100)
-        .style(Style::default().fg(Color::Magenta));
+        .style(Style::default().fg(MAC_PURPLE));
     frame.render_widget(mem_spark, right[1]);
 
     let swap_pct = pct(s.swap.used, s.swap.total);
     let swap_gauge = Gauge::default()
         .block(
             Block::default()
-                .borders(Borders::ALL)
+                .borders(Borders::ALL).border_type(BorderType::Rounded)
                 .title(format!(" Swap {} / {} ", fmt_bytes(s.swap.used), fmt_bytes(s.swap.total))),
         )
-        .gauge_style(Style::default().fg(Color::Yellow).bg(Color::DarkGray))
+        .gauge_style(Style::default().fg(MAC_YELLOW).bg(MAC_DIM))
         .ratio(if s.swap.total > 0 {
             (swap_pct as f64 / 100.0).clamp(0.0, 1.0)
         } else {
@@ -225,7 +237,7 @@ fn draw_overview(frame: &mut ratatui::Frame<'_>, area: Rect, s: &Snapshot) {
     frame.render_widget(swap_gauge, right[2]);
 
     frame.render_widget(
-        Paragraph::new(temp_lines(s)).block(Block::default().borders(Borders::ALL).title(" 温度传感器 ")),
+        Paragraph::new(temp_lines(s)).block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(" 温度传感器 ")),
         right[3],
     );
 }
@@ -245,8 +257,8 @@ fn draw_cpu(frame: &mut ratatui::Frame<'_>, area: Rect, s: &Snapshot) {
         .split(area);
 
     let gauge = Gauge::default()
-        .block(Block::default().borders(Borders::ALL).title(" CPU 总利用率 "))
-        .gauge_style(Style::default().fg(pct_color(s.cpu_total)).bg(Color::DarkGray))
+        .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(" CPU 总利用率 "))
+        .gauge_style(Style::default().fg(pct_color(s.cpu_total)).bg(MAC_DIM))
         .ratio((s.cpu_total as f64 / 100.0).clamp(0.0, 1.0))
         .label(Span::raw(format!(
             "{:.1}%  负载 {:.2} {:.2} {:.2}",
@@ -257,10 +269,10 @@ fn draw_cpu(frame: &mut ratatui::Frame<'_>, area: Rect, s: &Snapshot) {
     let hist: Vec<u64> = s.cpu_history.iter().map(|x| x.round() as u64).collect();
     let cpu_max = hist.iter().copied().max().unwrap_or(0).max(10);
     let spark = Sparkline::default()
-        .block(Block::default().borders(Borders::ALL).title(" CPU 历史 "))
+        .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(" CPU 历史 "))
         .data(&hist)
         .max(cpu_max)
-        .style(Style::default().fg(Color::Cyan));
+        .style(Style::default().fg(MAC_BLUE));
     frame.render_widget(spark, rows[1]);
 
     let cols = Layout::default()
@@ -280,25 +292,25 @@ fn draw_cpu(frame: &mut ratatui::Frame<'_>, area: Rect, s: &Snapshot) {
         .enumerate()
         .map(|(i, f)| {
             Line::from(vec![
-                Span::styled(format!("核心 {i:>2}  "), Style::default().fg(Color::Gray)),
+                Span::styled(format!("核心 {i:>2}  "), Style::default().fg(MAC_GRAY)),
                 Span::styled(
                     if *f > 0.0 {
                         format!("{:>7.0} MHz", f)
                     } else {
                         "     n/a".to_string()
                     },
-                    Style::default().fg(Color::Cyan),
+                    Style::default().fg(MAC_BLUE),
                 ),
             ])
         })
         .collect();
     frame.render_widget(
-        Paragraph::new(freq_lines).block(Block::default().borders(Borders::ALL).title(" 频率 ")),
+        Paragraph::new(freq_lines).block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(" 频率 ")),
         cols[1],
     );
 
     frame.render_widget(
-        Paragraph::new(temp_lines(s)).block(Block::default().borders(Borders::ALL).title(" 温度 ")),
+        Paragraph::new(temp_lines(s)).block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(" 温度 ")),
         cols[2],
     );
 }
@@ -322,30 +334,30 @@ fn draw_memory(frame: &mut ratatui::Frame<'_>, area: Rect, s: &Snapshot) {
     let mem_gauge = Gauge::default()
         .block(
             Block::default()
-                .borders(Borders::ALL)
+                .borders(Borders::ALL).border_type(BorderType::Rounded)
                 .title(format!(" 内存 {} / {} ", fmt_bytes(s.mem.used), fmt_bytes(s.mem.total))),
         )
-        .gauge_style(Style::default().fg(pct_color(mem_pct)).bg(Color::DarkGray))
+        .gauge_style(Style::default().fg(pct_color(mem_pct)).bg(MAC_DIM))
         .ratio((mem_pct as f64 / 100.0).clamp(0.0, 1.0))
         .label(Span::raw(format!("{:.1}%", mem_pct)));
     frame.render_widget(mem_gauge, rows[0]);
 
     let mem_hist: Vec<u64> = s.mem_history.iter().map(|x| x.round() as u64).collect();
     let mem_spark = Sparkline::default()
-        .block(Block::default().borders(Borders::ALL).title(" 内存历史 "))
+        .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(" 内存历史 "))
         .data(&mem_hist)
         .max(100)
-        .style(Style::default().fg(Color::Magenta));
+        .style(Style::default().fg(MAC_PURPLE));
     frame.render_widget(mem_spark, rows[1]);
 
     let swap_pct = pct(s.swap.used, s.swap.total);
     let swap_gauge = Gauge::default()
         .block(
             Block::default()
-                .borders(Borders::ALL)
+                .borders(Borders::ALL).border_type(BorderType::Rounded)
                 .title(format!(" Swap {} / {} ", fmt_bytes(s.swap.used), fmt_bytes(s.swap.total))),
         )
-        .gauge_style(Style::default().fg(Color::Yellow).bg(Color::DarkGray))
+        .gauge_style(Style::default().fg(MAC_YELLOW).bg(MAC_DIM))
         .ratio(if s.swap.total > 0 {
             (swap_pct as f64 / 100.0).clamp(0.0, 1.0)
         } else {
@@ -374,12 +386,12 @@ fn draw_memory(frame: &mut ratatui::Frame<'_>, area: Rect, s: &Snapshot) {
         ("缓存", s.mem.cached),
     ] {
         lines.push(Line::from(vec![
-            Span::styled(format!(" {k:<6} "), Style::default().fg(Color::Gray)),
+            Span::styled(format!(" {k:<6} "), Style::default().fg(MAC_GRAY)),
             Span::raw(fmt_bytes(v)),
         ]));
     }
     frame.render_widget(
-        Paragraph::new(lines).block(Block::default().borders(Borders::ALL).title(" 内存明细 ")),
+        Paragraph::new(lines).block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(" 内存明细 ")),
         rows[3],
     );
 }
@@ -399,13 +411,13 @@ fn draw_processes(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
             ("没有匹配的进程。", " 进程（过滤中） ")
         };
         let p = Paragraph::new(msg)
-            .block(Block::default().borders(Borders::ALL).title(title))
+            .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(title))
             .alignment(Alignment::Center);
         frame.render_widget(p, area);
         return;
     }
 
-    let block = Block::default().borders(Borders::ALL).title(if app.proc_filter.is_empty() {
+    let block = Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(if app.proc_filter.is_empty() {
         format!(
             " 进程 ({} 个 · 按 {} 排序)  /=搜索  Enter=详情  ",
             procs.len(),
@@ -480,7 +492,7 @@ fn draw_processes(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
                 Cell::from(p.name.clone()),
             ]);
             if scroll + idx == selected {
-                row.style(Style::default().bg(Color::Cyan).fg(Color::Black))
+                row.style(Style::default().bg(MAC_BLUE).fg(MAC_WHITE))
             } else {
                 row
             }
@@ -504,13 +516,13 @@ fn draw_services(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
             ("没有匹配的服务。", " 服务（过滤中） ")
         };
         let p = Paragraph::new(msg)
-            .block(Block::default().borders(Borders::ALL).title(title))
+            .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(title))
             .alignment(Alignment::Center);
         frame.render_widget(p, area);
         return;
     }
 
-    let block = Block::default().borders(Borders::ALL).title(if app.svc_filter.is_empty() {
+    let block = Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(if app.svc_filter.is_empty() {
         format!(" 服务 ({} 个)  /=搜索  Enter=详情  ", svcs.len())
     } else {
         format!(
@@ -562,7 +574,7 @@ fn draw_services(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
                 Cell::from(sv.description.clone()),
             ]);
             if scroll + idx == selected {
-                row.style(Style::default().bg(Color::Cyan).fg(Color::Black))
+                row.style(Style::default().bg(MAC_BLUE).fg(MAC_WHITE))
             } else {
                 row
             }
@@ -614,7 +626,7 @@ fn draw_disks(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
         ],
     )
     .header(header)
-    .block(Block::default().borders(Borders::ALL).title(format!(" 挂载点 ({} 个) ", s.disks.len())));
+    .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(format!(" 挂载点 ({} 个) ", s.disks.len())));
     frame.render_widget(mounts_table, rows[0]);
 
     let mut ios = s.disk_io.clone();
@@ -625,8 +637,8 @@ fn draw_disks(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
         .map(|d| {
             Row::new(vec![
                 Cell::from(d.name.clone()),
-                Cell::from(Span::styled(fmt_rate(d.read_bytes_s), Style::default().fg(Color::Green))),
-                Cell::from(Span::styled(fmt_rate(d.write_bytes_s), Style::default().fg(Color::Yellow))),
+                Cell::from(Span::styled(fmt_rate(d.read_bytes_s), Style::default().fg(MAC_GREEN))),
+                Cell::from(Span::styled(fmt_rate(d.write_bytes_s), Style::default().fg(MAC_YELLOW))),
             ])
         })
         .collect();
@@ -639,7 +651,7 @@ fn draw_disks(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
         ],
     )
     .header(io_header)
-    .block(Block::default().borders(Borders::ALL).title(" 磁盘 I/O 速率 "));
+    .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(" 磁盘 I/O 速率 "));
     frame.render_widget(io_table, rows[1]);
 }
 
@@ -656,15 +668,15 @@ fn draw_network(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
         .iter()
         .map(|n| {
             let ip = if n.ip.is_empty() {
-                Span::styled("—", Style::default().fg(Color::DarkGray))
+                Span::styled("—", Style::default().fg(MAC_DIM))
             } else {
-                Span::styled(n.ip.clone(), Style::default().fg(Color::Yellow))
+                Span::styled(n.ip.clone(), Style::default().fg(MAC_YELLOW))
             };
             Row::new(vec![
-                Cell::from(Span::styled(n.iface.clone(), Style::default().fg(Color::Cyan))),
+                Cell::from(Span::styled(n.iface.clone(), Style::default().fg(MAC_BLUE))),
                 Cell::from(ip),
-                Cell::from(Span::styled(fmt_rate(n.rx_bytes_s), Style::default().fg(Color::Green))),
-                Cell::from(Span::styled(fmt_rate(n.tx_bytes_s), Style::default().fg(Color::Yellow))),
+                Cell::from(Span::styled(fmt_rate(n.rx_bytes_s), Style::default().fg(MAC_GREEN))),
+                Cell::from(Span::styled(fmt_rate(n.tx_bytes_s), Style::default().fg(MAC_YELLOW))),
                 Cell::from(fmt_bytes(n.rx_total)),
                 Cell::from(fmt_bytes(n.tx_total)),
                 Cell::from(n.rx_errors.to_string()),
@@ -686,7 +698,7 @@ fn draw_network(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
         ],
     )
     .header(header)
-    .block(Block::default().borders(Borders::ALL).title(format!(" 网络接口 ({} 个) ", s.net.len())));
+    .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(format!(" 网络接口 ({} 个) ", s.net.len())));
     frame.render_widget(table, area);
 }
 
@@ -698,7 +710,7 @@ fn draw_usb(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
     let s = &app.snapshot;
     if s.usb.is_empty() {
         let p = Paragraph::new("未读取到 USB 设备（/sys/bus/usb/devices 不可用）。")
-            .block(Block::default().borders(Borders::ALL).title(" USB "))
+            .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(" USB "))
             .alignment(Alignment::Center);
         frame.render_widget(p, area);
         return;
@@ -748,9 +760,9 @@ fn draw_usb(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
             };
             Row::new(vec![
                 Cell::from(u.bus.to_string()),
-                Cell::from(Span::styled(port, Style::default().fg(Color::Cyan))),
+                Cell::from(Span::styled(port, Style::default().fg(MAC_BLUE))),
                 Cell::from(u.dev.to_string()),
-                Cell::from(Span::styled(id, Style::default().fg(Color::Yellow))),
+                Cell::from(Span::styled(id, Style::default().fg(MAC_YELLOW))),
                 Cell::from(manufacturer),
                 Cell::from(product),
                 Cell::from(Span::styled(
@@ -758,8 +770,8 @@ fn draw_usb(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
                     Style::default().fg(usb_speed_color(&u.speed)),
                 )),
                 Cell::from(power),
-                Cell::from(Span::styled(rx, Style::default().fg(Color::Green))),
-                Cell::from(Span::styled(tx, Style::default().fg(Color::Yellow))),
+                Cell::from(Span::styled(rx, Style::default().fg(MAC_GREEN))),
+                Cell::from(Span::styled(tx, Style::default().fg(MAC_YELLOW))),
             ])
         })
         .collect();
@@ -786,7 +798,7 @@ fn draw_usb(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
         ],
     )
     .header(header)
-    .block(Block::default().borders(Borders::ALL).title(title));
+    .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(title));
     frame.render_widget(table, area);
 }
 
@@ -824,7 +836,7 @@ fn draw_logs(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
             app.log_filter
         )
     };
-    let block = Block::default().borders(Borders::ALL).title(title);
+    let block = Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(title);
     let inner = block.inner(area);
     let visible = inner.height as usize;
 
@@ -850,12 +862,12 @@ fn draw_logs(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
             prev_day = Some(l.day.as_str());
             lines.push(Line::from(Span::styled(
                 format!(" ── {} ── ", l.day),
-                Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD),
+                Style::default().fg(MAC_YELLOW).add_modifier(Modifier::BOLD),
             )));
         }
         lines.push(Line::from(vec![
-            Span::styled(format!(" {} ", l.time), Style::default().fg(Color::DarkGray)),
-            Span::styled(format!("{:<28} ", l.unit), Style::default().fg(Color::Cyan)),
+            Span::styled(format!(" {} ", l.time), Style::default().fg(MAC_DIM)),
+            Span::styled(format!("{:<28} ", l.unit), Style::default().fg(MAC_BLUE)),
             Span::raw(l.message.clone()),
         ]));
     }
@@ -888,12 +900,12 @@ fn draw_commands(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
             let n = counts.get(c.day.as_str()).copied().unwrap_or(0);
             lines.push(Line::from(Span::styled(
                 format!(" ── {} ({} 条) ── ", c.day, n),
-                Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD),
+                Style::default().fg(MAC_YELLOW).add_modifier(Modifier::BOLD),
             )));
         }
         lines.push(Line::from(vec![
-            Span::styled(format!(" {} ", c.time), Style::default().fg(Color::DarkGray)),
-            Span::styled(format!("{:<10} ", c.user), Style::default().fg(Color::Magenta)),
+            Span::styled(format!(" {} ", c.time), Style::default().fg(MAC_DIM)),
+            Span::styled(format!("{:<10} ", c.user), Style::default().fg(MAC_PURPLE)),
             Span::raw(c.command.clone()),
         ]));
     }
@@ -916,7 +928,7 @@ fn draw_commands(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
             matched
         ),
     };
-    let block = Block::default().borders(Borders::ALL).title(title);
+    let block = Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(title);
     let inner = block.inner(area);
     let visible = inner.height as usize;
     let max_scroll = lines.len().saturating_sub(visible);
@@ -937,7 +949,7 @@ fn draw_help(frame: &mut ratatui::Frame<'_>, area: Rect) {
     let lines = vec![
         Line::from(Span::styled(
             "键盘快捷键",
-            Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD),
+            Style::default().fg(MAC_YELLOW).add_modifier(Modifier::BOLD),
         )),
         Line::from(""),
         Line::from(vec![key("q / Esc / Ctrl-C"), Span::raw("  退出")]),
@@ -961,9 +973,9 @@ fn draw_help(frame: &mut ratatui::Frame<'_>, area: Rect) {
         Paragraph::new(lines)
             .block(
                 Block::default()
-                    .borders(Borders::ALL)
+                    .borders(Borders::ALL).border_type(BorderType::Rounded)
                     .title(" 帮助 ")
-                    .border_style(Style::default().fg(Color::Yellow)),
+                    .border_style(Style::default().fg(MAC_YELLOW)),
             )
             .alignment(Alignment::Left),
         popup,
@@ -983,18 +995,18 @@ fn input_prompt_line(app: &App) -> Line<'static> {
                 _ => " 搜索服务: ",
             };
             Line::from(vec![
-                Span::styled(label, Style::default().fg(Color::Yellow)),
+                Span::styled(label, Style::default().fg(MAC_YELLOW)),
                 Span::raw(app.input_buf.clone()),
                 Span::raw("   (Enter 确认 / Esc 取消)"),
             ])
         }
         InputMode::KillSignal => Line::from(vec![
-            Span::styled(" 发送信号 (默认 15=SIGTERM): ", Style::default().fg(Color::Yellow)),
+            Span::styled(" 发送信号 (默认 15=SIGTERM): ", Style::default().fg(MAC_YELLOW)),
             Span::raw(app.input_buf.clone()),
             Span::raw("   (Enter 发送 / Esc 取消)"),
         ]),
         InputMode::Renice => Line::from(vec![
-            Span::styled(" 调整 nice 优先级 (-20..19): ", Style::default().fg(Color::Yellow)),
+            Span::styled(" 调整 nice 优先级 (-20..19): ", Style::default().fg(MAC_YELLOW)),
             Span::raw(app.input_buf.clone()),
             Span::raw("   (Enter 确认 / Esc 取消)"),
         ]),
@@ -1006,7 +1018,7 @@ fn input_prompt_line(app: &App) -> Line<'static> {
                 _ => " 编辑: ",
             };
             Line::from(vec![
-                Span::styled(label, Style::default().fg(Color::Yellow)),
+                Span::styled(label, Style::default().fg(MAC_YELLOW)),
                 Span::raw(app.input_buf.clone()),
                 Span::raw("   (Enter 确认 / Esc 取消)"),
             ])
@@ -1039,12 +1051,12 @@ fn draw_day_picker_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) 
 
     if let Some(msg) = result {
         let color = if msg.starts_with("已") {
-            Color::Green
+            MAC_GREEN
         } else {
-            Color::Red
+            MAC_RED
         };
         let block = Block::default()
-            .borders(Borders::ALL)
+            .borders(Borders::ALL).border_type(BorderType::Rounded)
             .title(" 操作结果 ")
             .border_style(Style::default().fg(color));
         let lines = vec![
@@ -1055,7 +1067,7 @@ fn draw_day_picker_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) 
             Line::from(""),
             Line::from(Span::styled(
                 "Esc / q 关闭",
-                Style::default().fg(Color::DarkGray),
+                Style::default().fg(MAC_DIM),
             )),
         ];
         let popup_area = centered_rect(54, 5.min(area.height), area);
@@ -1072,7 +1084,7 @@ fn draw_day_picker_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) 
         };
         let mut lines = vec![Line::from(Span::styled(
             format!("确认删除 {} 的 {} 条记录？", day, n),
-            Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
+            Style::default().fg(MAC_RED).add_modifier(Modifier::BOLD),
         ))];
         lines.push(Line::from(Span::styled(
             if is_logs {
@@ -1080,19 +1092,19 @@ fn draw_day_picker_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) 
             } else {
                 "将永久改写 shell 历史文件（不可恢复）"
             },
-            Style::default().fg(Color::Yellow),
+            Style::default().fg(MAC_YELLOW),
         )));
         lines.push(Line::from(""));
         lines.push(Line::from(vec![
-            Span::styled(" y", Style::default().fg(Color::Green)),
+            Span::styled(" y", Style::default().fg(MAC_GREEN)),
             Span::raw(" 确认    "),
-            Span::styled("n", Style::default().fg(Color::Red)),
+            Span::styled("n", Style::default().fg(MAC_RED)),
             Span::raw(" 取消"),
         ]));
         let block = Block::default()
-            .borders(Borders::ALL)
+            .borders(Borders::ALL).border_type(BorderType::Rounded)
             .title(" 确认删除 ")
-            .border_style(Style::default().fg(Color::Red));
+            .border_style(Style::default().fg(MAC_RED));
         let popup_area = centered_rect(54, 6.min(area.height), area);
         frame.render_widget(Clear, popup_area);
         frame.render_widget(Paragraph::new(lines).block(block), popup_area);
@@ -1109,9 +1121,9 @@ fn draw_day_picker_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) 
     } else {
         for (i, (d, n)) in days.iter().enumerate() {
             let style = if i == *selected {
-                Style::default().bg(Color::Cyan).fg(Color::Black)
+                Style::default().bg(MAC_BLUE).fg(MAC_WHITE)
             } else {
-                Style::default().fg(Color::White)
+                Style::default().fg(MAC_WHITE)
             };
             lines.push(Line::from(Span::styled(
                 format!(
@@ -1137,9 +1149,9 @@ fn draw_day_picker_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) 
         )
     };
     let block = Block::default()
-        .borders(Borders::ALL)
+        .borders(Borders::ALL).border_type(BorderType::Rounded)
         .title(title)
-        .border_style(Style::default().fg(Color::Cyan));
+        .border_style(Style::default().fg(MAC_BLUE));
     let h = (days.len() as u16 + 2).min(area.height);
     let popup_area = centered_rect(46, h, area);
     let inner = block.inner(popup_area);
@@ -1173,10 +1185,10 @@ fn draw_service_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
 
     let mut lines: Vec<Line> = vec![
         Line::from(vec![
-            Span::styled(" 单元: ", Style::default().fg(Color::Gray)),
+            Span::styled(" 单元: ", Style::default().fg(MAC_GRAY)),
             Span::styled(
                 unit.clone(),
-                Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD),
+                Style::default().fg(MAC_BLUE).add_modifier(Modifier::BOLD),
             ),
         ]),
         Line::from(vec![
@@ -1186,13 +1198,13 @@ fn draw_service_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
             ),
         ]),
         Line::from(vec![
-            Span::styled(" 描述: ", Style::default().fg(Color::Gray)),
+            Span::styled(" 描述: ", Style::default().fg(MAC_GRAY)),
             Span::raw(description.clone()),
         ]),
         Line::from(""),
         Line::from(Span::styled(
             " ── journal 日志 (↑↓/jk 滚动, Esc 关闭) ── ",
-            Style::default().fg(Color::Yellow),
+            Style::default().fg(MAC_YELLOW),
         )),
     ];
     for l in journal.lines() {
@@ -1200,9 +1212,9 @@ fn draw_service_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
     }
 
     let block = Block::default()
-        .borders(Borders::ALL)
+        .borders(Borders::ALL).border_type(BorderType::Rounded)
         .title(format!(" 服务详情: {} ", unit))
-        .border_style(Style::default().fg(Color::Cyan));
+        .border_style(Style::default().fg(MAC_BLUE));
     let popup_area = centered_rect(92, area.height.saturating_sub(2), area);
     let inner = block.inner(popup_area);
     let visible = inner.height as usize;
@@ -1232,16 +1244,16 @@ fn draw_process_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
 
     let mut lines: Vec<Line> = vec![
         Line::from(vec![
-            Span::styled(" 进程: ", Style::default().fg(Color::Gray)),
+            Span::styled(" 进程: ", Style::default().fg(MAC_GRAY)),
             Span::styled(
                 format!("{} (PID {})", name, pid),
-                Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD),
+                Style::default().fg(MAC_BLUE).add_modifier(Modifier::BOLD),
             ),
         ]),
         Line::from(vec![
             Span::styled(
                 format!(" 用户: {}   状态: {}   线程: {}", user, state, threads),
-                Style::default().fg(Color::Gray),
+                Style::default().fg(MAC_GRAY),
             ),
             Span::styled(
                 format!(
@@ -1250,13 +1262,13 @@ fn draw_process_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
                     fmt_bytes(*rss),
                     fmt_bytes(*vsz)
                 ),
-                Style::default().fg(Color::Yellow),
+                Style::default().fg(MAC_YELLOW),
             ),
         ]),
         Line::from(""),
         Line::from(Span::styled(
             " ── 进程详情 (↑↓/jk 滚动, s=发信号, r=renice, Esc 关闭) ── ",
-            Style::default().fg(Color::Yellow),
+            Style::default().fg(MAC_YELLOW),
         )),
     ];
     for l in detail.lines() {
@@ -1264,9 +1276,9 @@ fn draw_process_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
     }
 
     let block = Block::default()
-        .borders(Borders::ALL)
+        .borders(Borders::ALL).border_type(BorderType::Rounded)
         .title(format!(" 进程详情: {} ", name))
-        .border_style(Style::default().fg(Color::Cyan));
+        .border_style(Style::default().fg(MAC_BLUE));
     let popup_area = centered_rect(92, area.height.saturating_sub(2), area);
     let inner = block.inner(popup_area);
     let visible = inner.height as usize;
@@ -1286,9 +1298,9 @@ fn net_field_row(
 ) -> Line<'static> {
     let selected = idx == selected_idx && !editing;
     let style = if selected {
-        Style::default().bg(Color::Cyan).fg(Color::Black)
+        Style::default().bg(MAC_BLUE).fg(MAC_WHITE)
     } else {
-        Style::default().fg(Color::White)
+        Style::default().fg(MAC_WHITE)
     };
     Line::from(vec![
         Span::styled(format!(" {label} "), style),
@@ -1324,21 +1336,21 @@ fn draw_net_edit_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
         method.as_str()
     };
 
-    let gray = Style::default().fg(Color::Gray);
+    let gray = Style::default().fg(MAC_GRAY);
     let mut lines: Vec<Line> = vec![
         Line::from(vec![
             Span::styled(" 接口: ", gray),
             Span::styled(
                 iface.clone(),
-                Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD),
+                Style::default().fg(MAC_BLUE).add_modifier(Modifier::BOLD),
             ),
             Span::styled("   连接: ", gray),
-            Span::styled(con.clone(), Style::default().fg(Color::Cyan)),
+            Span::styled(con.clone(), Style::default().fg(MAC_BLUE)),
         ]),
         Line::from(""),
         Line::from(Span::styled(
             " 选中字段后回车编辑；方式字段回车切换；a 应用；Esc 关闭 ",
-            Style::default().fg(Color::Yellow),
+            Style::default().fg(MAC_YELLOW),
         )),
         Line::from(""),
         net_field_row("方式", method_label.to_string(), 0, app.net_field, editing),
@@ -1349,9 +1361,9 @@ fn draw_net_edit_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
     if let Some(m) = msg {
         lines.push(Line::from(""));
         let color = if m.starts_with("应用失败") {
-            Color::Red
+            MAC_RED
         } else {
-            Color::Green
+            MAC_GREEN
         };
         lines.push(Line::from(Span::styled(
             format!(" {m}"),
@@ -1361,15 +1373,15 @@ fn draw_net_edit_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
     if editing {
         lines.push(Line::from(""));
         lines.push(Line::from(vec![
-            Span::styled(" 输入: ", Style::default().fg(Color::Yellow)),
+            Span::styled(" 输入: ", Style::default().fg(MAC_YELLOW)),
             Span::raw(app.input_buf.clone()),
         ]));
     }
 
     let block = Block::default()
-        .borders(Borders::ALL)
+        .borders(Borders::ALL).border_type(BorderType::Rounded)
         .title(format!(" 编辑网络: {} ", iface))
-        .border_style(Style::default().fg(Color::Cyan));
+        .border_style(Style::default().fg(MAC_BLUE));
     let h = (lines.len() as u16 + 2).min(area.height);
     let popup_area = centered_rect(72, h, area);
     frame.render_widget(Clear, popup_area);
@@ -1396,7 +1408,7 @@ fn core_barchart(s: &Snapshot, title: &str) -> BarChart<'static> {
         .data(BarGroup::default().bars(&bars))
         .bar_width(2)
         .bar_gap(0)
-        .block(Block::default().borders(Borders::ALL).title(title.to_string()))
+        .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(title.to_string()))
         .max(100)
 }
 
@@ -1408,7 +1420,7 @@ fn temp_lines(s: &Snapshot) -> Vec<Line<'static>> {
         .iter()
         .map(|t| {
             Line::from(vec![
-                Span::styled(format!("{:<22} ", t.label), Style::default().fg(Color::Gray)),
+                Span::styled(format!("{:<22} ", t.label), Style::default().fg(MAC_GRAY)),
                 Span::styled(fmt_temp(t.millideg), Style::default().fg(temp_color(t.millideg))),
             ])
         })
@@ -1416,7 +1428,7 @@ fn temp_lines(s: &Snapshot) -> Vec<Line<'static>> {
 }
 
 fn key(s: &'static str) -> Span<'static> {
-    Span::styled(s, Style::default().fg(Color::Cyan))
+    Span::styled(s, Style::default().fg(MAC_BLUE))
 }
 
 fn centered_rect(width_pct: u16, height: u16, r: Rect) -> Rect {
@@ -1428,7 +1440,7 @@ fn centered_rect(width_pct: u16, height: u16, r: Rect) -> Rect {
 }
 
 fn header_style() -> Style {
-    Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)
+    Style::default().fg(MAC_BLUE).add_modifier(Modifier::BOLD)
 }
 
 fn sort_label(s: ProcSort) -> &'static str {
@@ -1450,64 +1462,64 @@ fn pct(used: u64, total: u64) -> f32 {
 
 fn pct_color(p: f32) -> Color {
     if p >= 90.0 {
-        Color::Red
+        MAC_RED
     } else if p >= 70.0 {
-        Color::Yellow
+        MAC_YELLOW
     } else if p >= 50.0 {
-        Color::LightYellow
+        MAC_ORANGE
     } else {
-        Color::Green
+        MAC_GREEN
     }
 }
 
 fn temp_color(md: i32) -> Color {
     let c = md as f64 / 1000.0;
     if c >= 90.0 {
-        Color::Red
+        MAC_RED
     } else if c >= 80.0 {
-        Color::Yellow
+        MAC_YELLOW
     } else if c >= 70.0 {
-        Color::LightYellow
+        MAC_ORANGE
     } else {
-        Color::Green
+        MAC_GREEN
     }
 }
 
 fn state_color(c: char) -> Color {
     match c {
-        'R' => Color::Green,
-        'D' => Color::Red,
-        'Z' => Color::Magenta,
-        'S' | 'I' => Color::Gray,
-        _ => Color::White,
+        'R' => MAC_GREEN,
+        'D' => MAC_RED,
+        'Z' => MAC_PURPLE,
+        'S' | 'I' => MAC_GRAY,
+        _ => MAC_WHITE,
     }
 }
 
 fn active_color(a: &str) -> Color {
     match a {
-        "active" => Color::Green,
-        "failed" => Color::Red,
-        "activating" | "deactivating" => Color::Yellow,
-        "inactive" => Color::DarkGray,
-        _ => Color::Gray,
+        "active" => MAC_GREEN,
+        "failed" => MAC_RED,
+        "activating" | "deactivating" => MAC_YELLOW,
+        "inactive" => MAC_DIM,
+        _ => MAC_GRAY,
     }
 }
 
 fn load_color(l: &str) -> Color {
     match l {
-        "loaded" => Color::Green,
-        "not-found" => Color::Red,
-        _ => Color::Gray,
+        "loaded" => MAC_GREEN,
+        "not-found" => MAC_RED,
+        _ => MAC_GRAY,
     }
 }
 
 fn enabled_color(e: &str) -> Color {
     match e {
-        "enabled" => Color::Green,
-        "masked" => Color::Red,
-        "static" => Color::Cyan,
-        "disabled" => Color::DarkGray,
-        _ => Color::Gray,
+        "enabled" => MAC_GREEN,
+        "masked" => MAC_RED,
+        "static" => MAC_BLUE,
+        "disabled" => MAC_DIM,
+        _ => MAC_GRAY,
     }
 }
 
@@ -1527,12 +1539,12 @@ fn fmt_usb_speed(raw: &str) -> String {
 
 fn usb_speed_color(raw: &str) -> Color {
     match raw {
-        "5000" => Color::Green,
-        "10000" => Color::Cyan,
-        "20000" | "25000" => Color::Magenta,
-        "480" => Color::Yellow,
-        "12" | "1.5" => Color::DarkGray,
-        _ => Color::Gray,
+        "5000" => MAC_GREEN,
+        "10000" => MAC_BLUE,
+        "20000" | "25000" => MAC_PURPLE,
+        "480" => MAC_YELLOW,
+        "12" | "1.5" => MAC_DIM,
+        _ => MAC_GRAY,
     }
 }
 
