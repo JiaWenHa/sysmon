@@ -1,0 +1,57 @@
+# sysmon
+
+用 Rust 编写的 Linux 终端系统监控工具（TUI），基于 [ratatui](https://github.com/ratatui/ratatui) + crossterm。实时展示 CPU、内存、进程、服务、磁盘、网络、USB 等系统信息，并支持在 TUI 内修改网络配置、查看系统日志与命令历史。
+
+## 功能页面
+
+| 快捷键 | 页面 | 说明 |
+| --- | --- | --- |
+| `1` | 概览 | 主机名、内核、运行时长、负载、CPU 与内存历史曲线 |
+| `2` | CPU | 总利用率、每核柱状图、频率、温度、历史曲线 |
+| `3` | 内存 | RAM / Swap 使用率、历史曲线 |
+| `4` | 进程 | 全部进程，按 CPU/内存/PID/名称排序，`/` 过滤，`Enter` 查看详情，`s` 发信号、`r` 调 nice |
+| `5` | 服务 | systemd 服务状态（active/enabled/running），`/` 过滤，`Enter` 查看 journal 日志 |
+| `6` | 磁盘 | 挂载点、用量、块设备 IO |
+| `7` | 网络 | 各接口速率、连接信息；`e` 编辑网络配置 |
+| `8` | USB | USB 设备信息、协商链路速率；sudo 运行时显示实时 RX/TX 吞吐 |
+| `9` | 日志 | 本次开机以来系统日志（journalctl），按天分组 |
+| `0` | 命令 | 各用户 shell 命令历史，按天分组 |
+
+## 通用快捷键
+
+- `Tab` / `←` / `→` 或数字键切换页面
+- `j` / `k` / `↑` / `↓` 移动光标，`PgUp` / `PgDn` / `Home` / `End` 翻页
+- `?` 显示帮助，`q` / `Esc` / `Ctrl-C` 退出
+
+## 构建与运行
+
+```bash
+cargo build --release
+./target/release/sysmon
+```
+
+普通用户即可查看大部分信息。以下功能需要 root 权限（用 `sudo` 运行）：
+
+- 修改网络配置（走 `nmcli`，需要 NetworkManager）
+- USB 实时吞吐（自动加载 usbmon 内核模块，读 debugfs）
+
+```bash
+sudo ./target/release/sysmon
+```
+
+## 数据来源
+
+全部直接读取 Linux 内核接口，无第三方监控依赖，刷新开销低、稳定：
+
+- `/proc`：`stat`、`meminfo`、`<pid>/stat`、`<pid>/status`、`diskstats`、`net/dev`、`mounts`
+- `/sys`：`thermal`、`cpufreq`、`class/net`、`block`、`bus/usb/devices`、`kernel/debug/usb`
+- systemd：`systemctl` / `journalctl`（按固定间隔缓存，非每帧 fork）
+- 网络配置：`nmcli`（NetworkManager）
+- 命令历史：各用户 `~/.bash_history` / `~/.zsh_history`
+
+## 测试
+
+```bash
+cargo test                # 单元测试
+python3 smoke_test.py     # 终端仿真冒烟测试（依赖 pyte）
+```
