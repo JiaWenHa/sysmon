@@ -1,6 +1,6 @@
 //! Terminal rendering for all pages. Layout + widgets (ratatui).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use ratatui::{
     layout::{Alignment, Constraint, Direction, Layout, Rect},
@@ -8,8 +8,7 @@ use ratatui::{
     symbols::Marker,
     text::{Line, Span},
     widgets::{
-        Axis, Block, Borders, BorderType, Cell, Chart, Clear, Dataset, Gauge, GraphType, Paragraph, Row, Sparkline,
-        Table, Tabs,
+        Axis, Block, Borders, BorderType, Cell, Chart, Clear, Dataset, Gauge, GraphType, Paragraph, Row, Table, Tabs,
     },
 };
 
@@ -191,14 +190,7 @@ fn draw_overview(frame: &mut ratatui::Frame<'_>, area: Rect, s: &Snapshot) {
         )));
     frame.render_widget(cpu_gauge, left[0]);
 
-    let cpu_hist: Vec<u64> = s.cpu_history.iter().map(|x| x.round() as u64).collect();
-    let cpu_max = cpu_hist.iter().copied().max().unwrap_or(0).max(10);
-    let cpu_spark = Sparkline::default()
-        .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(" CPU 历史 "))
-        .data(&cpu_hist)
-        .max(cpu_max)
-        .style(Style::default().fg(MAC_BLUE));
-    frame.render_widget(cpu_spark, left[1]);
+    draw_history_chart(frame, left[1], " CPU 历史 (%) ", MAC_BLUE, &s.cpu_history, s.timestamp, false);
 
     draw_core_chart(frame, left[2], s, " 每核心利用率 (%) ");
 
@@ -225,13 +217,7 @@ fn draw_overview(frame: &mut ratatui::Frame<'_>, area: Rect, s: &Snapshot) {
         .label(Span::raw(format!("{:.1}%", mem_pct)));
     frame.render_widget(mem_gauge, right[0]);
 
-    let mem_hist: Vec<u64> = s.mem_history.iter().map(|x| x.round() as u64).collect();
-    let mem_spark = Sparkline::default()
-        .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(" 内存历史 "))
-        .data(&mem_hist)
-        .max(100)
-        .style(Style::default().fg(MAC_PURPLE));
-    frame.render_widget(mem_spark, right[1]);
+    draw_history_chart(frame, right[1], " 内存历史 (%) ", MAC_PURPLE, &s.mem_history, s.timestamp, true);
 
     let swap_pct = pct(s.swap.used, s.swap.total);
     let swap_gauge = Gauge::default()
@@ -283,14 +269,7 @@ fn draw_cpu(frame: &mut ratatui::Frame<'_>, area: Rect, s: &Snapshot) {
         )));
     frame.render_widget(gauge, rows[0]);
 
-    let hist: Vec<u64> = s.cpu_history.iter().map(|x| x.round() as u64).collect();
-    let cpu_max = hist.iter().copied().max().unwrap_or(0).max(10);
-    let spark = Sparkline::default()
-        .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(" CPU 历史 "))
-        .data(&hist)
-        .max(cpu_max)
-        .style(Style::default().fg(MAC_BLUE));
-    frame.render_widget(spark, rows[1]);
+    draw_history_chart(frame, rows[1], " CPU 历史 (%) ", MAC_BLUE, &s.cpu_history, s.timestamp, false);
 
     let cols = Layout::default()
         .direction(Direction::Horizontal)
@@ -359,13 +338,7 @@ fn draw_memory(frame: &mut ratatui::Frame<'_>, area: Rect, s: &Snapshot) {
         .label(Span::raw(format!("{:.1}%", mem_pct)));
     frame.render_widget(mem_gauge, rows[0]);
 
-    let mem_hist: Vec<u64> = s.mem_history.iter().map(|x| x.round() as u64).collect();
-    let mem_spark = Sparkline::default()
-        .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(" 内存历史 "))
-        .data(&mem_hist)
-        .max(100)
-        .style(Style::default().fg(MAC_PURPLE));
-    frame.render_widget(mem_spark, rows[1]);
+    draw_history_chart(frame, rows[1], " 内存历史 (%) ", MAC_PURPLE, &s.mem_history, s.timestamp, true);
 
     let swap_pct = pct(s.swap.used, s.swap.total);
     let swap_gauge = Gauge::default()
@@ -1404,6 +1377,59 @@ fn draw_net_edit_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
 // ---------------------------------------------------------------------------
 // Widget builders / helpers
 // ---------------------------------------------------------------------------
+
+fn draw_history_chart(
+    frame: &mut ratatui::Frame<'_>,
+    area: Rect,
+    title: &str,
+    color: Color,
+    hist: &VecDeque<f64>,
+    timestamp: u64,
+    fixed_max: bool,
+) {
+    let n = hist.len().max(1);
+    let points: Vec<(f64, f64)> = hist.iter().enumerate().map(|(i, v)| (i as f64, *v)).collect();
+
+    let data_max = hist.iter().copied().fold(0.0f64, |acc, v| acc.max(v)).max(10.0);
+    let y_max = if fixed_max { 100.0 } else { (data_max * 1.15).ceil().max(10.0) };
+    let y_mid = y_max / 2.0;
+
+    let x_max = (n as f64 - 1.0).max(1.0);
+    let newest = timestamp;
+    let oldest = newest.saturating_sub((n as u64).saturating_sub(1));
+    let mid_ts = oldest + (newest - oldest) / 2;
+
+    let dataset = Dataset::default()
+        .marker(Marker::Braille)
+        .graph_type(GraphType::Line)
+        .style(Style::default().fg(color))
+        .data(&points);
+
+    let chart = Chart::new(vec![dataset])
+        .x_axis(
+            Axis::default().bounds([0.0, x_max]).labels(vec![
+                Span::raw(fmt_time(oldest)),
+                Span::raw(fmt_time(mid_ts)),
+                Span::raw(fmt_time(newest)),
+            ]),
+        )
+        .y_axis(
+            Axis::default().bounds([0.0, y_max]).labels(vec![
+                Span::raw("0"),
+                Span::raw(format!("{y_mid:.0}")),
+                Span::raw(format!("{y_max:.0}")),
+            ]),
+        )
+        .legend_position(None)
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .border_type(BorderType::Rounded)
+                .title(title.to_string()),
+        );
+
+    frame.render_widget(chart, area);
+}
 
 fn draw_core_chart(frame: &mut ratatui::Frame<'_>, area: Rect, s: &Snapshot, title: &str) {
     let n = s.core_history.iter().map(|h| h.len()).max().unwrap_or(0).max(1);
