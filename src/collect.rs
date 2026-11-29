@@ -689,7 +689,7 @@ pub fn read_service_journal(unit: &str) -> String {
             }
         }
     }
-    "（无法读取日志：journalctl 无权限，或该单元没有日志输出）".to_string()
+    crate::i18n::tr("（无法读取日志：journalctl 无权限，或该单元没有日志输出）", "(cannot read log: journalctl permission denied, or no output for this unit)").to_string()
 }
 
 /// Human-readable detail for one process: selected /proc/<pid>/status fields + cmdline.
@@ -721,7 +721,7 @@ pub fn read_process_detail(pid: i32) -> String {
         out.push('\n');
     }
     if out.is_empty() {
-        out = format!("（进程 {pid} 已退出，或无 /proc/{pid} 信息）");
+        out = trf!("（进程 {pid} 已退出，或无 /proc/{pid} 信息）", "(process {pid} exited, or no /proc/{pid} info)");
     }
     out
 }
@@ -878,7 +878,7 @@ fn iso_day_time(ts: &str) -> (String, String) {
         let d = it.next().unwrap_or("00");
         (format!("{}月{}日", m, d), time.to_string())
     } else {
-        ("未知时间".to_string(), String::new())
+        (crate::i18n::tr("未知时间", "no timestamp").to_string(), String::new())
     }
 }
 
@@ -933,7 +933,7 @@ fn local_day_time(epoch: i64) -> (String, String) {
         let t = epoch as libc::time_t;
         let mut tm: libc::tm = std::mem::zeroed();
         if libc::localtime_r(&t, &mut tm).is_null() {
-            return ("未知时间".to_string(), String::new());
+            return (crate::i18n::tr("未知时间", "no timestamp").to_string(), String::new());
         }
         (
             format!("{}月{}日", tm.tm_mon + 1, tm.tm_mday),
@@ -1028,7 +1028,7 @@ pub fn read_shell_history() -> Vec<(String, String, String, String)> {
                 let (day, time) = local_day_time(ep);
                 (day, time, user, cmd)
             }
-            None => ("未知时间".to_string(), String::new(), user, cmd),
+            None => (crate::i18n::tr("未知时间", "no timestamp").to_string(), String::new(), user, cmd),
         })
         .collect()
 }
@@ -1109,7 +1109,7 @@ pub fn apply_nm_config(
     dns: &str,
 ) -> Result<String, String> {
     let con = nm_connection_for_device(iface)
-        .ok_or_else(|| "该接口没有 NetworkManager 连接（docker/tun 等虚拟接口不可修改）".to_string())?;
+        .ok_or_else(|| crate::i18n::tr("该接口没有 NetworkManager 连接（docker/tun 等虚拟接口不可修改）", "No NetworkManager connection for this interface (virtual interfaces are read-only)").to_string())?;
     let mut args: Vec<String> = vec![
         "con".into(),
         "mod".into(),
@@ -1133,20 +1133,20 @@ pub fn apply_nm_config(
     let out = Command::new("nmcli")
         .args(&args)
         .output()
-        .map_err(|e| format!("无法运行 nmcli: {e}"))?;
+        .map_err(|e| trf!("无法运行 nmcli: {e}", "Failed to run nmcli: {e}"))?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
-        return Err(format!("nmcli con mod 失败: {}", err.trim()));
+        return Err(trf!("nmcli con mod 失败: {}", "nmcli con mod failed: {}", err.trim()));
     }
     let up = Command::new("nmcli")
         .args(["con", "up", &con])
         .output()
-        .map_err(|e| format!("无法运行 nmcli con up: {e}"))?;
+        .map_err(|e| trf!("无法运行 nmcli con up: {e}", "Failed to run nmcli con up: {e}"))?;
     if !up.status.success() {
         let err = String::from_utf8_lossy(&up.stderr);
-        return Err(format!("nmcli con up 失败: {}", err.trim()));
+        return Err(trf!("nmcli con up 失败: {}", "nmcli con up failed: {}", err.trim()));
     }
-    Ok(format!("已应用并激活连接「{con}」"))
+    Ok(trf!("已应用并激活连接「{con}」", "Applied and activated connection {con}"))
 }
 
 /// Run a systemctl action (start / stop / restart / enable / disable) on a
@@ -1155,25 +1155,25 @@ pub fn service_action(action: &str, unit: &str) -> Result<String, String> {
     let out = Command::new("systemctl")
         .args([action, unit])
         .output()
-        .map_err(|e| format!("无法运行 systemctl: {e}"))?;
+        .map_err(|e| trf!("无法运行 systemctl: {e}", "Failed to run systemctl: {e}"))?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
         let err = err.trim();
         return Err(if err.is_empty() {
-            format!("systemctl {action} {unit} 失败")
+            trf!("systemctl {action} {unit} 失败", "systemctl {action} {unit} failed")
         } else {
             err.to_string()
         });
     }
     let verb = match action {
-        "start" => "启动",
-        "stop" => "停止",
-        "restart" => "重启",
-        "enable" => "启用",
-        "disable" => "禁用",
+        "start" => crate::i18n::tr("启动", "started"),
+        "stop" => crate::i18n::tr("停止", "stopped"),
+        "restart" => crate::i18n::tr("重启", "restarted"),
+        "enable" => crate::i18n::tr("启用", "enabled"),
+        "disable" => crate::i18n::tr("禁用", "disabled"),
         _ => action,
     };
-    Ok(format!("已{verb}服务 {unit}"))
+    Ok(trf!("已{verb}服务 {unit}", "{verb} service {unit}"))
 }
 
 
@@ -1274,7 +1274,7 @@ fn filter_bash_history(s: &str, day: &str) -> (String, usize) {
         }
         let day_of = match pending.as_ref().map(|(ts, _)| *ts) {
             Some(ep) => local_day_time(ep).0,
-            None => "未知时间".to_string(),
+            None => crate::i18n::tr("未知时间", "no timestamp").to_string(),
         };
         if day_of == day {
             deleted += 1;
@@ -1328,7 +1328,7 @@ fn filter_zsh_history(s: &str, day: &str) -> (String, usize) {
 /// Delete every entry for `day` (formatted "M月D日") from the current user's
 /// shell history (bash + zsh). Returns the number of removed commands.
 pub fn delete_shell_history_day(day: &str) -> Result<usize, String> {
-    let home = std::env::var("HOME").map_err(|_| "无法确定当前用户主目录".to_string())?;
+    let home = std::env::var("HOME").map_err(|_| crate::i18n::tr("无法确定当前用户主目录", "Cannot determine home directory").to_string())?;
     let home = Path::new(&home);
     let mut total = 0usize;
     for name in [".bash_history", ".zsh_history"] {
@@ -1345,8 +1345,8 @@ pub fn delete_shell_history_day(day: &str) -> Result<usize, String> {
             continue;
         }
         let tmp = path.with_extension("tmp");
-        fs::write(&tmp, filtered).map_err(|e| format!("写入 {} 失败: {}", tmp.display(), e))?;
-        fs::rename(&tmp, &path).map_err(|e| format!("替换 {} 失败: {}", path.display(), e))?;
+        fs::write(&tmp, filtered).map_err(|e| trf!("写入 {} 失败: {}", "Write {} failed: {}", tmp.display(), e))?;
+        fs::rename(&tmp, &path).map_err(|e| trf!("替换 {} 失败: {}", "Replace {} failed: {}", path.display(), e))?;
         total += n;
     }
     Ok(total)
@@ -1356,7 +1356,7 @@ pub fn delete_shell_history_day(day: &str) -> Result<usize, String> {
 /// vacuum. Requires root (the subprocess fails with a permission error and we
 /// surface that). Returns a human-readable message.
 pub fn delete_journal_day(day: &str) -> Result<String, String> {
-    let (m, d) = parse_day(day).ok_or_else(|| format!("无法解析日期「{}」", day))?;
+    let (m, d) = parse_day(day).ok_or_else(|| trf!("无法解析日期「{}」", "Cannot parse date {}", day))?;
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -1364,24 +1364,24 @@ pub fn delete_journal_day(day: &str) -> Result<String, String> {
     let start = day_start_epoch(m, d, now);
     let secs_ago = now.saturating_sub(start);
     if secs_ago <= 0 {
-        return Err("不能删除今天或未来的日志".to_string());
+        return Err(crate::i18n::tr("不能删除今天或未来的日志", "Cannot delete today's or future logs").to_string());
     }
     // Force the active journal file to be archived so vacuum can prune it.
     let _ = Command::new("journalctl").arg("--rotate").output();
     let out = Command::new("journalctl")
         .args(["--vacuum-time", &format!("{}s", secs_ago)])
         .output()
-        .map_err(|e| format!("执行 journalctl 失败: {}", e))?;
+        .map_err(|e| trf!("执行 journalctl 失败: {}", "journalctl failed: {}", e))?;
     if out.status.success() {
-        Ok(format!("已清理 {} 及更早的日志", day))
+        Ok(trf!("已清理 {} 及更早的日志", "Cleared {} and earlier logs", crate::i18n::fmt_day(day)))
     } else {
         let err = String::from_utf8_lossy(&out.stderr);
         let msg = if err.contains("permission") || err.contains("Permission") {
-            "权限不足：请用 sudo 运行 sysmon 后再清理日志"
+            crate::i18n::tr("权限不足：请用 sudo 运行 sysmon 后再清理日志", "Permission denied: run sysmon with sudo to clean logs")
         } else {
             err.trim()
         };
-        Err(format!("清理失败: {}", msg))
+        Err(trf!("清理失败: {}", "Clean failed: {}", msg))
     }
 }
 

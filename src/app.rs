@@ -36,16 +36,16 @@ impl Tab {
 
     pub fn title(self) -> &'static str {
         match self {
-            Tab::Overview => "概览",
+            Tab::Overview => crate::i18n::tr("概览", "Overview"),
             Tab::Cpu => "CPU",
-            Tab::Memory => "内存",
-            Tab::Processes => "进程",
-            Tab::Services => "服务",
-            Tab::Disks => "磁盘",
-            Tab::Network => "网络",
+            Tab::Memory => crate::i18n::tr("内存", "Memory"),
+            Tab::Processes => crate::i18n::tr("进程", "Processes"),
+            Tab::Services => crate::i18n::tr("服务", "Services"),
+            Tab::Disks => crate::i18n::tr("磁盘", "Disks"),
+            Tab::Network => crate::i18n::tr("网络", "Network"),
             Tab::Usb => "USB",
-            Tab::Logs => "日志",
-            Tab::Commands => "命令",
+            Tab::Logs => crate::i18n::tr("日志", "Logs"),
+            Tab::Commands => crate::i18n::tr("命令", "Commands"),
         }
     }
 
@@ -394,7 +394,7 @@ impl App {
                 if self.net_selected < n_if {
                     self.open_net_edit();
                 } else {
-                    self.set_toast("端口无需编辑（可用 / 搜索过滤）".to_string(), false);
+                    self.set_toast(crate::i18n::tr("端口无需编辑（可用 / 搜索过滤）", "Ports are read-only (use / to filter)").to_string(), false);
                 }
             }
             KeyCode::Up | KeyCode::Char('k') => {
@@ -471,17 +471,17 @@ impl App {
     fn kill_selected(&mut self, sig: i32) {
         let procs = sorted_processes(&self.snapshot, self.proc_sort, &self.proc_filter);
         let Some(p) = procs.get(self.proc_selected) else {
-            self.set_toast("没有选中的进程".to_string(), true);
+            self.set_toast(crate::i18n::tr("没有选中的进程", "No process selected").to_string(), true);
             return;
         };
         let pid = p.pid;
         let r = unsafe { libc::kill(pid, sig) };
-        let label = if sig == 9 { "SIGKILL" } else if sig == 15 { "SIGTERM" } else { "信号" };
+        let label = if sig == 9 { "SIGKILL" } else if sig == 15 { "SIGTERM" } else { crate::i18n::tr("信号", "signal") };
         let (msg, err) = if r == 0 {
-            (format!("已向 {label} ({pid}) 发送 {sig}"), false)
+            (trf!("已向 {label} ({pid}) 发送 {sig}", "Sent {sig} to {label} ({pid})"), false)
         } else {
             let e = std::io::Error::last_os_error();
-            (format!("kill {pid} 失败: {e}"), true)
+            (trf!("kill {pid} 失败: {e}", "kill {pid} failed: {e}"), true)
         };
         self.set_toast(msg, err);
     }
@@ -490,12 +490,12 @@ impl App {
     fn svc_action(&mut self, action: &str) {
         let svcs = sorted_services(&self.snapshot, &self.svc_filter);
         let Some(svc) = svcs.get(self.svc_selected) else {
-            self.set_toast("没有选中的服务".to_string(), true);
+            self.set_toast(crate::i18n::tr("没有选中的服务", "No service selected").to_string(), true);
             return;
         };
         match crate::collect::service_action(action, &svc.unit) {
             Ok(msg) => self.set_toast(msg, false),
-            Err(e) => self.set_toast(format!("{action} {} 失败: {e}", svc.unit), true),
+            Err(e) => self.set_toast(trf!("{action} {} 失败: {e}", "{action} {} failed: {e}", svc.unit), true),
         }
     }
 
@@ -533,7 +533,7 @@ impl App {
                     addresses: String::new(),
                     gateway: String::new(),
                     dns: String::new(),
-                    msg: Some("该接口不由 NetworkManager 管理，无法修改".to_string()),
+                    msg: Some(crate::i18n::tr("该接口不由 NetworkManager 管理，无法修改", "Not managed by NetworkManager (cannot edit)").to_string()),
                 };
             }
         }
@@ -727,12 +727,12 @@ impl App {
                     }
                     self.force_cmds.store(true, AtomicOrdering::SeqCst);
                     if n == 0 {
-                        "该日期没有可删除的命令记录".to_string()
+                        crate::i18n::tr("该日期没有可删除的命令记录", "No command records on this date").to_string()
                     } else {
-                        format!("已删除 {} 的 {} 条命令记录", day, n)
+                        trf!("已删除 {} 的 {} 条命令记录", "Deleted {}: {} command records", crate::i18n::fmt_day(&day), n)
                     }
                 }
-                Err(e) => format!("删除失败: {}", e),
+                Err(e) => trf!("删除失败: {}", "Delete failed: {}", e),
             },
             DayPickerKind::Logs => match crate::collect::delete_journal_day(&day) {
                 Ok(m) => {
@@ -857,7 +857,7 @@ impl App {
                 ..
             } => {
                 if con.is_empty() {
-                    Err("该接口不由 NetworkManager 管理，无法修改".to_string())
+                    Err(crate::i18n::tr("该接口不由 NetworkManager 管理，无法修改", "Not managed by NetworkManager (cannot edit)").to_string())
                 } else {
                     crate::collect::apply_nm_config(iface, method, addresses, gateway, dns)
                 }
@@ -867,7 +867,7 @@ impl App {
         if let Popup::NetEdit { msg, .. } = &mut self.popup {
             *msg = Some(match result {
                 Ok(m) => m,
-                Err(e) => format!("应用失败: {e}"),
+                Err(e) => trf!("应用失败: {e}", "Apply failed: {e}"),
             });
         }
     }
@@ -989,10 +989,10 @@ impl App {
                         if (1..=64).contains(&sig) {
                             let r = unsafe { libc::kill(pid, sig) };
                             let (msg, err) = if r == 0 {
-                                (format!("已向进程 {pid} 发送信号 {sig}"), false)
+                                (trf!("已向进程 {pid} 发送信号 {sig}", "Sent signal {sig} to process {pid}"), false)
                             } else {
                                 let e = std::io::Error::last_os_error();
-                                (format!("发送信号 {sig} 到进程 {pid} 失败: {e}"), true)
+                                (trf!("发送信号 {sig} 到进程 {pid} 失败: {e}", "Failed to send signal {sig} to process {pid}: {e}"), true)
                             };
                             self.set_toast(msg, err);
                         }
@@ -1007,10 +1007,10 @@ impl App {
                         let r =
                             unsafe { libc::setpriority(libc::PRIO_PROCESS, pid as libc::id_t, nice) };
                         let (msg, err) = if r == 0 {
-                            (format!("已调整进程 {pid} 的 nice 为 {nice}"), false)
+                            (trf!("已调整进程 {pid} 的 nice 为 {nice}", "Set process {pid} nice to {nice}"), false)
                         } else {
                             let e = std::io::Error::last_os_error();
-                            (format!("调整进程 {pid} nice 失败: {e}"), true)
+                            (trf!("调整进程 {pid} nice 失败: {e}", "Failed to adjust process {pid} nice: {e}"), true)
                         };
                         self.set_toast(msg, err);
                     }

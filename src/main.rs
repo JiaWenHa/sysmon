@@ -1,3 +1,5 @@
+#[macro_use]
+mod i18n;
 mod app;
 mod collect;
 mod snapshot;
@@ -15,6 +17,9 @@ use crossterm::{
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Pick the UI language from the system locale before anything renders.
+    i18n::init();
+
     // On panic, restore the terminal before printing the backtrace.
     std::panic::set_hook(Box::new(|info| {
         let _ = disable_raw_mode();

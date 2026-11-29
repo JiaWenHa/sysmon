@@ -119,19 +119,19 @@ pub fn draw(frame: &mut ratatui::Frame<'_>, app: &mut App) {
             let help = Line::from(vec![
                 Span::raw(" "),
                 Span::styled("q", Style::default().fg(MAC_BLUE)),
-                Span::raw(" 退出   "),
+                Span::raw(crate::i18n::tr(" 退出   ", " Quit ")),
                 Span::styled("Tab/1-0", Style::default().fg(MAC_BLUE)),
-                Span::raw(" 切换   "),
+                Span::raw(crate::i18n::tr(" 切换   ", " Switch ")),
                 Span::styled("↑↓/j k", Style::default().fg(MAC_BLUE)),
-                Span::raw(" 滚动   "),
+                Span::raw(crate::i18n::tr(" 滚动   ", " Scroll ")),
                 Span::styled("g/G", Style::default().fg(MAC_BLUE)),
-                Span::raw(" 跳转   "),
+                Span::raw(crate::i18n::tr(" 跳转   ", " Jump ")),
                 Span::styled("Enter", Style::default().fg(MAC_BLUE)),
-                Span::raw(" 详情   "),
+                Span::raw(crate::i18n::tr(" 详情   ", " Detail ")),
                 Span::styled("/", Style::default().fg(MAC_BLUE)),
-                Span::raw(" 搜索   "),
+                Span::raw(crate::i18n::tr(" 搜索   ", " Search ")),
                 Span::styled("?", Style::default().fg(MAC_BLUE)),
-                Span::raw(" 帮助"),
+                Span::raw(crate::i18n::tr(" 帮助", " Help")),
             ]);
             frame.render_widget(
                 Paragraph::new(help).style(Style::default().fg(MAC_GRAY)),
@@ -165,8 +165,9 @@ fn draw_overview(frame: &mut ratatui::Frame<'_>, area: Rect, s: &Snapshot) {
             format!(" {} ", s.hostname),
             Style::default().fg(MAC_BLUE).add_modifier(Modifier::BOLD),
         ),
-        Span::raw(format!(
+        Span::raw(trf!(
             "{}  内核 {}  已运行 {}  负载 {:.2} {:.2} {:.2}  采集于 {}",
+            "{}  Kernel {}  Uptime {}  Load {:.2} {:.2} {:.2}  At {}",
             s.os,
             s.kernel,
             fmt_dur(s.uptime_secs),
@@ -177,7 +178,7 @@ fn draw_overview(frame: &mut ratatui::Frame<'_>, area: Rect, s: &Snapshot) {
         )),
     ]);
     frame.render_widget(
-        Paragraph::new(info).block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(" 系统信息 ")),
+        Paragraph::new(info).block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(crate::i18n::tr(" 系统信息 ", " System Info "))),
         rows[0],
     );
 
@@ -197,19 +198,20 @@ fn draw_overview(frame: &mut ratatui::Frame<'_>, area: Rect, s: &Snapshot) {
         .split(cols[0]);
 
     let cpu_gauge = Gauge::default()
-        .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(" CPU 总利用率 "))
+        .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(crate::i18n::tr(" CPU 总利用率 ", " CPU Usage ")))
         .gauge_style(Style::default().fg(pct_color(s.cpu_total)).bg(MAC_DIM))
         .ratio((s.cpu_total as f64 / 100.0).clamp(0.0, 1.0))
-        .label(Span::raw(format!(
+        .label(Span::raw(trf!(
             "{:.1}%  ({} 核心)",
+            "{:.1}%  ({} cores)",
             s.cpu_total,
             s.cpu_per_core.len()
         )));
     frame.render_widget(cpu_gauge, left[0]);
 
-    draw_history_chart(frame, left[1], " CPU 历史 (%) ", MAC_BLUE, &s.cpu_history, s.timestamp, false);
+    draw_history_chart(frame, left[1], crate::i18n::tr(" CPU 历史 (%) ", " CPU History (%) "), MAC_BLUE, &s.cpu_history, s.timestamp, false);
 
-    draw_core_chart(frame, left[2], s, " 每核心利用率 (%) ");
+    draw_core_chart(frame, left[2], s, crate::i18n::tr(" 每核心利用率 (%) ", " Per-Core Usage (%) "));
 
     // Right: memory + swap + temps
     let right = Layout::default()
@@ -227,14 +229,14 @@ fn draw_overview(frame: &mut ratatui::Frame<'_>, area: Rect, s: &Snapshot) {
         .block(
             Block::default()
                 .borders(Borders::ALL).border_type(BorderType::Rounded)
-                .title(format!(" 内存 {} / {} ", fmt_bytes(s.mem.used), fmt_bytes(s.mem.total))),
+                .title(trf!(" 内存 {} / {} ", " Memory {} / {} ", fmt_bytes(s.mem.used), fmt_bytes(s.mem.total))),
         )
         .gauge_style(Style::default().fg(pct_color(mem_pct)).bg(MAC_DIM))
         .ratio((mem_pct as f64 / 100.0).clamp(0.0, 1.0))
         .label(Span::raw(format!("{:.1}%", mem_pct)));
     frame.render_widget(mem_gauge, right[0]);
 
-    draw_history_chart(frame, right[1], " 内存历史 (%) ", MAC_PURPLE, &s.mem_history, s.timestamp, true);
+    draw_history_chart(frame, right[1], crate::i18n::tr(" 内存历史 (%) ", " Memory History (%) "), MAC_PURPLE, &s.mem_history, s.timestamp, true);
 
     let swap_pct = pct(s.swap.used, s.swap.total);
     let swap_gauge = Gauge::default()
@@ -252,12 +254,12 @@ fn draw_overview(frame: &mut ratatui::Frame<'_>, area: Rect, s: &Snapshot) {
         .label(Span::raw(if s.swap.total > 0 {
             format!("{:.1}%", swap_pct)
         } else {
-            "无 Swap".to_string()
+            crate::i18n::tr("无 Swap", "No Swap").to_string()
         }));
     frame.render_widget(swap_gauge, right[2]);
 
     frame.render_widget(
-        Paragraph::new(temp_lines(s)).block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(" 温度传感器 ")),
+        Paragraph::new(temp_lines(s)).block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(crate::i18n::tr(" 温度传感器 ", " Temperature Sensors "))),
         right[3],
     );
 }
@@ -277,16 +279,17 @@ fn draw_cpu(frame: &mut ratatui::Frame<'_>, area: Rect, s: &Snapshot) {
         .split(area);
 
     let gauge = Gauge::default()
-        .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(" CPU 总利用率 "))
+        .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(crate::i18n::tr(" CPU 总利用率 ", " CPU Usage ")))
         .gauge_style(Style::default().fg(pct_color(s.cpu_total)).bg(MAC_DIM))
         .ratio((s.cpu_total as f64 / 100.0).clamp(0.0, 1.0))
-        .label(Span::raw(format!(
+        .label(Span::raw(trf!(
             "{:.1}%  负载 {:.2} {:.2} {:.2}",
+            "{:.1}%  Load {:.2} {:.2} {:.2}",
             s.cpu_total, s.loadavg[0], s.loadavg[1], s.loadavg[2]
         )));
     frame.render_widget(gauge, rows[0]);
 
-    draw_history_chart(frame, rows[1], " CPU 历史 (%) ", MAC_BLUE, &s.cpu_history, s.timestamp, false);
+    draw_history_chart(frame, rows[1], crate::i18n::tr(" CPU 历史 (%) ", " CPU History (%) "), MAC_BLUE, &s.cpu_history, s.timestamp, false);
 
     let cols = Layout::default()
         .direction(Direction::Horizontal)
@@ -297,7 +300,7 @@ fn draw_cpu(frame: &mut ratatui::Frame<'_>, area: Rect, s: &Snapshot) {
         ])
         .split(rows[2]);
 
-    draw_core_chart(frame, cols[0], s, " 每核心利用率 (%) ");
+    draw_core_chart(frame, cols[0], s, crate::i18n::tr(" 每核心利用率 (%) ", " Per-Core Usage (%) "));
 
     let freq_lines: Vec<Line> = s
         .cpu_freq
@@ -305,7 +308,7 @@ fn draw_cpu(frame: &mut ratatui::Frame<'_>, area: Rect, s: &Snapshot) {
         .enumerate()
         .map(|(i, f)| {
             Line::from(vec![
-                Span::styled(format!("核心 {i:>2}  "), Style::default().fg(MAC_GRAY)),
+                Span::styled(trf!("核心 {i:>2}  ", "Core {i:>2}  "), Style::default().fg(MAC_GRAY)),
                 Span::styled(
                     if *f > 0.0 {
                         format!("{:>7.0} MHz", f)
@@ -318,12 +321,12 @@ fn draw_cpu(frame: &mut ratatui::Frame<'_>, area: Rect, s: &Snapshot) {
         })
         .collect();
     frame.render_widget(
-        Paragraph::new(freq_lines).block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(" 频率 ")),
+        Paragraph::new(freq_lines).block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(crate::i18n::tr(" 频率 ", " Frequency "))),
         cols[1],
     );
 
     frame.render_widget(
-        Paragraph::new(temp_lines(s)).block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(" 温度 ")),
+        Paragraph::new(temp_lines(s)).block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(crate::i18n::tr(" 温度 ", " Temperature "))),
         cols[2],
     );
 }
@@ -348,14 +351,14 @@ fn draw_memory(frame: &mut ratatui::Frame<'_>, area: Rect, s: &Snapshot) {
         .block(
             Block::default()
                 .borders(Borders::ALL).border_type(BorderType::Rounded)
-                .title(format!(" 内存 {} / {} ", fmt_bytes(s.mem.used), fmt_bytes(s.mem.total))),
+                .title(trf!(" 内存 {} / {} ", " Memory {} / {} ", fmt_bytes(s.mem.used), fmt_bytes(s.mem.total))),
         )
         .gauge_style(Style::default().fg(pct_color(mem_pct)).bg(MAC_DIM))
         .ratio((mem_pct as f64 / 100.0).clamp(0.0, 1.0))
         .label(Span::raw(format!("{:.1}%", mem_pct)));
     frame.render_widget(mem_gauge, rows[0]);
 
-    draw_history_chart(frame, rows[1], " 内存历史 (%) ", MAC_PURPLE, &s.mem_history, s.timestamp, true);
+    draw_history_chart(frame, rows[1], crate::i18n::tr(" 内存历史 (%) ", " Memory History (%) "), MAC_PURPLE, &s.mem_history, s.timestamp, true);
 
     let swap_pct = pct(s.swap.used, s.swap.total);
     let swap_gauge = Gauge::default()
@@ -373,12 +376,12 @@ fn draw_memory(frame: &mut ratatui::Frame<'_>, area: Rect, s: &Snapshot) {
         .label(Span::raw(if s.swap.total > 0 {
             format!("{:.1}%", swap_pct)
         } else {
-            "无 Swap".to_string()
+            crate::i18n::tr("无 Swap", "No Swap").to_string()
         }));
     frame.render_widget(swap_gauge, rows[2]);
 
     frame.render_widget(
-        Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(" 内存明细 "),
+        Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(crate::i18n::tr(" 内存明细 ", " Memory Details ")),
         rows[3],
     );
 
@@ -390,19 +393,19 @@ fn draw_memory(frame: &mut ratatui::Frame<'_>, area: Rect, s: &Snapshot) {
 
     frame.render_widget(
         Paragraph::new(Line::from(Span::styled(
-            format!(" 使用率  {}", bar_str(mem_pct, 30)),
+            trf!(" 使用率  {}", " Usage  {}", bar_str(mem_pct, 30)),
             Style::default().fg(pct_color(mem_pct)),
         ))),
         detail[0],
     );
 
     let mem_fields = [
-        ("总量", s.mem.total),
-        ("已用", s.mem.used),
-        ("可用", s.mem.available),
-        ("空闲", s.mem.free),
-        ("缓冲区", s.mem.buffers),
-        ("缓存", s.mem.cached),
+        (crate::i18n::tr("总量", "Total"), s.mem.total),
+        (crate::i18n::tr("已用", "Used"), s.mem.used),
+        (crate::i18n::tr("可用", "Avail"), s.mem.available),
+        (crate::i18n::tr("空闲", "Free"), s.mem.free),
+        (crate::i18n::tr("缓冲区", "Buffers"), s.mem.buffers),
+        (crate::i18n::tr("缓存", "Cache"), s.mem.cached),
     ];
     let mem_table = Table::new(
         vec![
@@ -424,9 +427,9 @@ fn draw_processes(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
 
     if procs.is_empty() {
         let (msg, title) = if app.proc_filter.is_empty() {
-            ("未读取到任何进程。", " 进程 ")
+            (crate::i18n::tr("未读取到任何进程。", "No processes read."), crate::i18n::tr(" 进程 ", " Processes "))
         } else {
-            ("没有匹配的进程。", " 进程（过滤中） ")
+            (crate::i18n::tr("没有匹配的进程。", "No matching processes."), crate::i18n::tr(" 进程（过滤中） ", " Processes (filtered) "))
         };
         let p = Paragraph::new(msg)
             .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(title))
@@ -436,14 +439,16 @@ fn draw_processes(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
     }
 
     let block = Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(if app.proc_filter.is_empty() {
-        format!(
+        trf!(
             " 进程 ({} 个 · 按 {} 排序)  c/m/p/n 排序  /=搜索  Enter=详情  x/X kill  ",
+            " Processes ({} · sorted by {})  c/m/p/n sort  /=search  Enter=detail  x/X kill  ",
             procs.len(),
             sort_label(app.proc_sort)
         )
     } else {
-        format!(
+        trf!(
             " 进程 ({} 个 · 按 {} 排序)  c/m/p/n 排序  过滤: {}  /=搜索  Enter=详情  x/X kill  ",
+            " Processes ({} · sorted by {})  c/m/p/n sort  filter: {}  /=search  Enter=detail  x/X kill  ",
             procs.len(),
             sort_label(app.proc_sort),
             app.proc_filter
@@ -471,7 +476,7 @@ fn draw_processes(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
     let selected = app.proc_selected;
 
     let header = Row::new(vec![
-        "PID", "用户", "CPU%", "内存%", "RSS", "状态", "线程", "命令",
+        "PID", crate::i18n::tr("用户", "User"), "CPU%", crate::i18n::tr("内存%", "MEM%"), "RSS", crate::i18n::tr("状态", "State"), crate::i18n::tr("线程", "Threads"), crate::i18n::tr("命令", "Command"),
     ])
     .style(header_style());
     let widths = [
@@ -527,9 +532,9 @@ fn draw_services(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
     let svcs = sorted_services(&app.snapshot, &app.svc_filter);
     if svcs.is_empty() {
         let (msg, title) = if app.svc_filter.is_empty() {
-            ("systemd 不可用，或未返回任何服务。", " 服务 ")
+            (crate::i18n::tr("systemd 不可用，或未返回任何服务。", "systemd unavailable or returned no services."), crate::i18n::tr(" 服务 ", " Services "))
         } else {
-            ("没有匹配的服务。", " 服务（过滤中） ")
+            (crate::i18n::tr("没有匹配的服务。", "No matching services."), crate::i18n::tr(" 服务（过滤中） ", " Services (filtered) "))
         };
         let p = Paragraph::new(msg)
             .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(title))
@@ -539,10 +544,11 @@ fn draw_services(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
     }
 
     let block = Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(if app.svc_filter.is_empty() {
-        format!(" 服务 ({} 个)  /=搜索  Enter=详情  t/s/r/e/d 操作  ", svcs.len())
+        trf!(" 服务 ({} 个)  /=搜索  Enter=详情  t/s/r/e/d 操作  ", " Services ({})  /=search  Enter=detail  t/s/r/e/d act  ", svcs.len())
     } else {
-        format!(
+        trf!(
             " 服务 ({} 个)  过滤: {}  /=搜索  Enter=详情  t/s/r/e/d 操作  ",
+            " Services ({})  filter: {}  /=search  Enter=detail  t/s/r/e/d act  ",
             svcs.len(),
             app.svc_filter
         )
@@ -564,7 +570,7 @@ fn draw_services(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
     let selected = app.svc_selected;
 
     let header = Row::new(vec![
-        "单元", "加载", "激活", "子状态", "自启", "描述",
+        crate::i18n::tr("单元", "Unit"), crate::i18n::tr("加载", "Load"), crate::i18n::tr("激活", "Active"), crate::i18n::tr("子状态", "Sub"), crate::i18n::tr("自启", "Enabled"), crate::i18n::tr("描述", "Description"),
     ])
     .style(header_style());
     let widths = [
@@ -612,7 +618,7 @@ fn draw_disks(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
         .constraints([Constraint::Percentage(60), Constraint::Percentage(40)])
         .split(area);
 
-    let header = Row::new(vec!["挂载点", "文件系统", "总量", "已用", "可用", "使用率"]).style(header_style());
+    let header = Row::new(vec![crate::i18n::tr("挂载点", "Mount"), crate::i18n::tr("文件系统", "Filesystem"), crate::i18n::tr("总量", "Total"), crate::i18n::tr("已用", "Used"), crate::i18n::tr("可用", "Avail"), crate::i18n::tr("使用率", "Use%")]).style(header_style());
     let mounts: Vec<Row> = s
         .disks
         .iter()
@@ -642,12 +648,12 @@ fn draw_disks(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
         ],
     )
     .header(header)
-    .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(format!(" 挂载点 ({} 个) ", s.disks.len())));
+    .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(trf!(" 挂载点 ({} 个) ", " Mounts ({}) ", s.disks.len())));
     frame.render_widget(mounts_table, rows[0]);
 
     let mut ios = s.disk_io.clone();
     ios.sort_by(|a, b| a.name.cmp(&b.name));
-    let io_header = Row::new(vec!["设备", "读速率", "写速率"]).style(header_style());
+    let io_header = Row::new(vec![crate::i18n::tr("设备", "Dev"), crate::i18n::tr("读速率", "Read"), crate::i18n::tr("写速率", "Write")]).style(header_style());
     let io_rows: Vec<Row> = ios
         .iter()
         .map(|d| {
@@ -667,7 +673,7 @@ fn draw_disks(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
         ],
     )
     .header(io_header)
-    .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(" 磁盘 I/O 速率 "));
+    .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(crate::i18n::tr(" 磁盘 I/O 速率 ", " Disk I/O Rate ")));
     frame.render_widget(io_table, rows[1]);
 }
 
@@ -690,8 +696,8 @@ fn draw_network(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
         .split(area);
 
     // Top: interfaces.
-    let if_title = format!(" 网络接口 ({} 个)  ", n_if);
-    let header = Row::new(vec!["接口", "IP地址", "接收", "发送", "接收累计", "发送累计", "RX错误", "TX错误"])
+    let if_title = trf!(" 网络接口 ({} 个)  ", " Interfaces ({})  ", n_if);
+    let header = Row::new(vec![crate::i18n::tr("接口", "Iface"), crate::i18n::tr("IP地址", "IP"), crate::i18n::tr("接收", "RX/s"), crate::i18n::tr("发送", "TX/s"), crate::i18n::tr("接收累计", "RX total"), crate::i18n::tr("发送累计", "TX total"), crate::i18n::tr("RX错误", "RX err"), crate::i18n::tr("TX错误", "TX err")])
         .style(header_style());
     let if_rows: Vec<Row> = s
         .net
@@ -744,10 +750,11 @@ fn draw_network(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
 
     // Bottom: listening ports + owning process (filtered).
     let port_title = if app.port_filter.is_empty() {
-        format!(" 监听端口 ({} 个)  /=搜索  ", ports.len())
+        trf!(" 监听端口 ({} 个)  /=搜索  ", " Listening Ports ({})  /=search  ", ports.len())
     } else {
-        format!(
+        trf!(
             " 监听端口 ({}/{} 个) 过滤: {}  ",
+            " Listening Ports ({}/{})  filter: {}  ",
             ports.len(),
             s.ports.len(),
             app.port_filter
@@ -772,7 +779,7 @@ fn draw_network(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
         app.port_scroll = app.port_scroll.min(max_scroll);
     }
 
-    let port_header = Row::new(vec!["协议", "本地地址", "进程", "PID"]).style(header_style());
+    let port_header = Row::new(vec![crate::i18n::tr("协议", "Proto"), crate::i18n::tr("本地地址", "Local"), crate::i18n::tr("进程", "Process"), "PID"]).style(header_style());
     let port_rows: Vec<Row> = ports
         .iter()
         .skip(app.port_scroll)
@@ -823,7 +830,7 @@ fn draw_network(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
 fn draw_usb(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
     let s = &app.snapshot;
     if s.usb.is_empty() {
-        let p = Paragraph::new("未读取到 USB 设备（/sys/bus/usb/devices 不可用）。")
+        let p = Paragraph::new(crate::i18n::tr("未读取到 USB 设备（/sys/bus/usb/devices 不可用）。", "No USB devices (/sys/bus/usb/devices unavailable)."))
             .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(" USB "))
             .alignment(Alignment::Center);
         frame.render_widget(p, area);
@@ -831,7 +838,7 @@ fn draw_usb(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
     }
 
     let header = Row::new(vec![
-        "总线", "端口", "设备", "厂商:产品", "制造商", "产品", "速率", "功耗", "实时RX", "实时TX",
+        crate::i18n::tr("总线", "Bus"), crate::i18n::tr("端口", "Port"), crate::i18n::tr("设备", "Dev"), crate::i18n::tr("厂商:产品", "Vendor:Product"), crate::i18n::tr("制造商", "Mfr"), crate::i18n::tr("产品", "Product"), crate::i18n::tr("速率", "Speed"), crate::i18n::tr("功耗", "Power"), crate::i18n::tr("实时RX", "RX/s"), crate::i18n::tr("实时TX", "TX/s"),
     ])
     .style(header_style());
     let rows: Vec<Row> = s
@@ -891,9 +898,9 @@ fn draw_usb(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
         .collect();
 
     let title = if s.usbmon_ok {
-        format!(" USB 设备 ({} 个 · 实时吞吐已启用) ", s.usb.len())
+        trf!(" USB 设备 ({} 个 · 实时吞吐已启用) ", " USB Devices ({} · live throughput on) ", s.usb.len())
     } else {
-        format!(" USB 设备 ({} 个 · 实时吞吐需 root: 用 sudo 运行) ", s.usb.len())
+        trf!(" USB 设备 ({} 个 · 实时吞吐需 root: 用 sudo 运行) ", " USB Devices ({} · live needs root: run with sudo) ", s.usb.len())
     };
 
     let table = Table::new(
@@ -938,13 +945,15 @@ fn draw_logs(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
         .collect();
 
     let title = if filter.is_empty() {
-        format!(
+        trf!(
             " 系统日志（本次开机 · {} 条 · 新→旧）  /=搜索  g/G 跳转  ↑↓/jk 滚动 ",
+            " System Logs (this boot · {} · newest first)  /=search  g/G jump  ↑↓/jk scroll ",
             s.logs.len()
         )
     } else {
-        format!(
+        trf!(
             " 系统日志（{} / {} 条）  过滤: {}  /=搜索  g/G 跳转  ↑↓/jk 滚动 ",
+            " System Logs ({} / {})  filter: {}  /=search  g/G jump  ↑↓/jk scroll ",
             idxs.len(),
             s.logs.len(),
             app.log_filter
@@ -957,9 +966,9 @@ fn draw_logs(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
     let mut lines: Vec<Line> = Vec::new();
     if idxs.is_empty() {
         if filter.is_empty() {
-            lines.push(Line::from("未读取到日志（journald 不可用或当前用户无权限）。"));
+            lines.push(Line::from(crate::i18n::tr("未读取到日志（journald 不可用或当前用户无权限）。", "No logs (journald unavailable or no permission).")));
         } else {
-            lines.push(Line::from(format!("没有匹配「{}」的日志。", app.log_filter)));
+            lines.push(Line::from(trf!("没有匹配「{}」的日志。", "No logs matching {}.", app.log_filter)));
         }
         frame.render_widget(Paragraph::new(lines).block(block), area);
         return;
@@ -975,7 +984,7 @@ fn draw_logs(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
         if prev_day != Some(l.day.as_str()) {
             prev_day = Some(l.day.as_str());
             lines.push(Line::from(Span::styled(
-                format!(" ── {} ── ", l.day),
+                format!(" ── {} ── ", crate::i18n::fmt_day(&l.day)),
                 Style::default().fg(MAC_YELLOW).add_modifier(Modifier::BOLD),
             )));
         }
@@ -1013,7 +1022,7 @@ fn draw_commands(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
             cur_day = c.day.clone();
             let n = counts.get(c.day.as_str()).copied().unwrap_or(0);
             lines.push(Line::from(Span::styled(
-                format!(" ── {} ({} 条) ── ", c.day, n),
+                trf!(" ── {} ({} 条) ── ", " ── {} ({}) ── ", crate::i18n::fmt_day(&c.day), n),
                 Style::default().fg(MAC_YELLOW).add_modifier(Modifier::BOLD),
             )));
         }
@@ -1025,19 +1034,21 @@ fn draw_commands(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
     }
     if lines.is_empty() {
         if app.cmd_day_filter.is_none() {
-            lines.push(Line::from("未读取到命令历史（无 .bash_history / .zsh_history 或权限不足）。"));
+            lines.push(Line::from(crate::i18n::tr("未读取到命令历史（无 .bash_history / .zsh_history 或权限不足）。", "No command history (no .bash_history/.zsh_history or no permission).")));
         } else {
-            lines.push(Line::from("该日期没有命令记录。"));
+            lines.push(Line::from(crate::i18n::tr("该日期没有命令记录。", "No commands on this day.")));
         }
     }
 
     let title = match &app.cmd_day_filter {
-        None => format!(
+        None => trf!(
             " 命令历史（按天 · {} 条 · 新→旧）  d=选择日期  g/G 跳转  ↑↓/jk 滚动 ",
+            " Command History (by day · {} · newest first)  d=pick date  g/G jump  ↑↓/jk scroll ",
             s.commands.len()
         ),
-        Some(day) => format!(
+        Some(day) => trf!(
             " 命令历史（仅 {} · {} 条）  d=选择日期  a=显示全部  ↑↓/jk 滚动 ",
+            " Command History (only {} · {})  d=pick date  a=all  ↑↓/jk scroll ",
             day,
             matched
         ),
@@ -1062,26 +1073,26 @@ fn draw_commands(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
 fn draw_help(frame: &mut ratatui::Frame<'_>, area: Rect) {
     let lines = vec![
         Line::from(Span::styled(
-            "键盘快捷键",
+            crate::i18n::tr("键盘快捷键", "Keyboard Shortcuts"),
             Style::default().fg(MAC_YELLOW).add_modifier(Modifier::BOLD),
         )),
         Line::from(""),
-        Line::from(vec![key("q / Esc / Ctrl-C"), Span::raw("  退出")]),
-        Line::from(vec![key("Tab / ← → / 1-0"), Span::raw("  切换页面")]),
-        Line::from(vec![key("?"), Span::raw("  显示 / 隐藏帮助")]),
-        Line::from(vec![key("↑ ↓ / j k"), Span::raw("  滚动 / 移动选中项")]),
-        Line::from(vec![key("PgUp / PgDn / Home / End"), Span::raw("  翻页 / 跳转")]),
-        Line::from(vec![key("g / G"), Span::raw("  跳转到开头 / 结尾")]),
-        Line::from(vec![key("Enter"), Span::raw("  打开选中项详情")]),
-        Line::from(vec![key("进程/服务/日志页 / 或 f"), Span::raw("  搜索过滤当前列表")]),
-        Line::from(vec![key("命令/日志页 d"), Span::raw("  按日期筛选 / 选择删除日期")]),
-        Line::from(vec![key("日期弹窗 x"), Span::raw("  删除选中日期（需确认）")]),
-        Line::from(vec![key("进程页 c / m / p / n"), Span::raw("  按 CPU / 内存 / PID / 名称 排序")]),
-        Line::from(vec![key("进程详情 s / r"), Span::raw("  发送信号 / 调整 nice 优先级")]),
-        Line::from(vec![key("进程页 x / X"), Span::raw("  一键 SIGTERM / SIGKILL")]),
-        Line::from(vec![key("服务页 t / s / r / e / d"), Span::raw("  启动/停止/重启/启用/禁用")]),
-        Line::from(vec![key("网络页 e"), Span::raw("  编辑网络配置（需 sudo）")]),
-        Line::from(vec![key("网络页 /"), Span::raw("  搜索端口，↑↓ 连续选择接口和端口")]),
+        Line::from(vec![key("q / Esc / Ctrl-C"), Span::raw(crate::i18n::tr("  退出", "  Quit"))]),
+        Line::from(vec![key("Tab / ← → / 1-0"), Span::raw(crate::i18n::tr("  切换页面", "  Switch page"))]),
+        Line::from(vec![key("?"), Span::raw(crate::i18n::tr("  显示 / 隐藏帮助", "  Toggle help"))]),
+        Line::from(vec![key("↑ ↓ / j k"), Span::raw(crate::i18n::tr("  滚动 / 移动选中项", "  Scroll / move selection"))]),
+        Line::from(vec![key("PgUp / PgDn / Home / End"), Span::raw(crate::i18n::tr("  翻页 / 跳转", "  Page / jump"))]),
+        Line::from(vec![key("g / G"), Span::raw(crate::i18n::tr("  跳转到开头 / 结尾", "  Jump to top / bottom"))]),
+        Line::from(vec![key("Enter"), Span::raw(crate::i18n::tr("  打开选中项详情", "  Open selected item detail"))]),
+        Line::from(vec![key(crate::i18n::tr("进程/服务/日志页 / 或 f", "Process/Service/Log page / or f")), Span::raw(crate::i18n::tr("  搜索过滤当前列表", "  Search / filter list"))]),
+        Line::from(vec![key(crate::i18n::tr("命令/日志页 d", "Command/Log page d")), Span::raw(crate::i18n::tr("  按日期筛选 / 选择删除日期", "  Filter by date / pick delete date"))]),
+        Line::from(vec![key(crate::i18n::tr("日期弹窗 x", "Date popup x")), Span::raw(crate::i18n::tr("  删除选中日期（需确认）", "  Delete selected date (confirm)"))]),
+        Line::from(vec![key(crate::i18n::tr("进程页 c / m / p / n", "Process page c / m / p / n")), Span::raw(crate::i18n::tr("  按 CPU / 内存 / PID / 名称 排序", "  Sort by CPU / memory / PID / name"))]),
+        Line::from(vec![key(crate::i18n::tr("进程详情 s / r", "Process detail s / r")), Span::raw(crate::i18n::tr("  发送信号 / 调整 nice 优先级", "  Send signal / adjust nice"))]),
+        Line::from(vec![key(crate::i18n::tr("进程页 x / X", "Process page x / X")), Span::raw(crate::i18n::tr("  一键 SIGTERM / SIGKILL", "  One-key SIGTERM / SIGKILL"))]),
+        Line::from(vec![key(crate::i18n::tr("服务页 t / s / r / e / d", "Service page t / s / r / e / d")), Span::raw(crate::i18n::tr("  启动/停止/重启/启用/禁用", "  Start/Stop/Restart/Enable/Disable"))]),
+        Line::from(vec![key(crate::i18n::tr("网络页 e", "Network page e")), Span::raw(crate::i18n::tr("  编辑网络配置（需 sudo）", "  Edit network config (needs sudo)"))]),
+        Line::from(vec![key(crate::i18n::tr("网络页 /", "Network page /")), Span::raw(crate::i18n::tr("  搜索端口，↑↓ 连续选择接口和端口", "  Search ports, ↑↓ select iface+port"))]),
     ];
     let h = lines.len() as u16 + 2;
     let popup = centered_rect(60, h, area);
@@ -1091,7 +1102,7 @@ fn draw_help(frame: &mut ratatui::Frame<'_>, area: Rect) {
             .block(
                 Block::default()
                     .borders(Borders::ALL).border_type(BorderType::Rounded)
-                    .title(" 帮助 ")
+                    .title(crate::i18n::tr(" 帮助 ", " Help "))
                     .border_style(Style::default().fg(MAC_YELLOW)),
             )
             .alignment(Alignment::Left),
@@ -1107,38 +1118,38 @@ fn input_prompt_line(app: &App) -> Line<'static> {
     match app.input {
         InputMode::Search => {
             let label = match app.tab {
-                Tab::Processes => " 搜索进程: ",
-                Tab::Logs => " 搜索日志: ",
-                Tab::Network => " 搜索端口: ",
-                _ => " 搜索服务: ",
+                Tab::Processes => crate::i18n::tr(" 搜索进程: ", " Search process: "),
+                Tab::Logs => crate::i18n::tr(" 搜索日志: ", " Search log: "),
+                Tab::Network => crate::i18n::tr(" 搜索端口: ", " Search port: "),
+                _ => crate::i18n::tr(" 搜索服务: ", " Search service: "),
             };
             Line::from(vec![
                 Span::styled(label, Style::default().fg(MAC_YELLOW)),
                 Span::raw(app.input_buf.clone()),
-                Span::raw("   (Enter 确认 / Esc 取消)"),
+                Span::raw(crate::i18n::tr("   (Enter 确认 / Esc 取消)", "   (Enter confirm / Esc cancel)")),
             ])
         }
         InputMode::KillSignal => Line::from(vec![
-            Span::styled(" 发送信号 (默认 15=SIGTERM): ", Style::default().fg(MAC_YELLOW)),
+            Span::styled(crate::i18n::tr(" 发送信号 (默认 15=SIGTERM): ", " Send signal (default 15=SIGTERM): "), Style::default().fg(MAC_YELLOW)),
             Span::raw(app.input_buf.clone()),
-            Span::raw("   (Enter 发送 / Esc 取消)"),
+            Span::raw(crate::i18n::tr("   (Enter 发送 / Esc 取消)", "   (Enter send / Esc cancel)")),
         ]),
         InputMode::Renice => Line::from(vec![
-            Span::styled(" 调整 nice 优先级 (-20..19): ", Style::default().fg(MAC_YELLOW)),
+            Span::styled(crate::i18n::tr(" 调整 nice 优先级 (-20..19): ", " Adjust nice priority (-20..19): "), Style::default().fg(MAC_YELLOW)),
             Span::raw(app.input_buf.clone()),
-            Span::raw("   (Enter 确认 / Esc 取消)"),
+            Span::raw(crate::i18n::tr("   (Enter 确认 / Esc 取消)", "   (Enter confirm / Esc cancel)")),
         ]),
         InputMode::NetField => {
             let label = match app.net_field {
-                1 => " 编辑地址: ",
-                2 => " 编辑网关: ",
-                3 => " 编辑DNS: ",
-                _ => " 编辑: ",
+                1 => crate::i18n::tr(" 编辑地址: ", " Edit address: "),
+                2 => crate::i18n::tr(" 编辑网关: ", " Edit gateway: "),
+                3 => crate::i18n::tr(" 编辑DNS: ", " Edit DNS: "),
+                _ => crate::i18n::tr(" 编辑: ", " Edit: "),
             };
             Line::from(vec![
                 Span::styled(label, Style::default().fg(MAC_YELLOW)),
                 Span::raw(app.input_buf.clone()),
-                Span::raw("   (Enter 确认 / Esc 取消)"),
+                Span::raw(crate::i18n::tr("   (Enter 确认 / Esc 取消)", "   (Enter confirm / Esc cancel)")),
             ])
         }
         InputMode::None => Line::from(""),
@@ -1168,14 +1179,14 @@ fn draw_day_picker_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) 
     };
 
     if let Some(msg) = result {
-        let color = if msg.starts_with("已") {
+        let color = if msg.starts_with("已") || msg.starts_with("Deleted") {
             MAC_GREEN
         } else {
             MAC_RED
         };
         let block = Block::default()
             .borders(Borders::ALL).border_type(BorderType::Rounded)
-            .title(" 操作结果 ")
+            .title(crate::i18n::tr(" 操作结果 ", " Result "))
             .border_style(Style::default().fg(color));
         let lines = vec![
             Line::from(Span::styled(
@@ -1184,7 +1195,7 @@ fn draw_day_picker_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) 
             )),
             Line::from(""),
             Line::from(Span::styled(
-                "Esc / q 关闭",
+                crate::i18n::tr("Esc / q 关闭", "Esc / q close"),
                 Style::default().fg(MAC_DIM),
             )),
         ];
@@ -1201,27 +1212,27 @@ fn draw_day_picker_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) 
             None => return,
         };
         let mut lines = vec![Line::from(Span::styled(
-            format!("确认删除 {} 的 {} 条记录？", day, n),
+            trf!("确认删除 {} 的 {} 条记录？", "Delete {}: {} entries?", crate::i18n::fmt_day(&day), n),
             Style::default().fg(MAC_RED).add_modifier(Modifier::BOLD),
         ))];
         lines.push(Line::from(Span::styled(
             if is_logs {
-                "将删除该天及更早的日志（不可恢复，需 sudo）"
+                crate::i18n::tr("将删除该天及更早的日志（不可恢复，需 sudo）", "Deletes that day and earlier logs (irreversible, needs sudo)")
             } else {
-                "将永久改写 shell 历史文件（不可恢复）"
+                crate::i18n::tr("将永久改写 shell 历史文件（不可恢复）", "Permanently rewrites shell history files (irreversible)")
             },
             Style::default().fg(MAC_YELLOW),
         )));
         lines.push(Line::from(""));
         lines.push(Line::from(vec![
             Span::styled(" y", Style::default().fg(MAC_GREEN)),
-            Span::raw(" 确认    "),
+            Span::raw(crate::i18n::tr(" 确认    ", " Confirm ")),
             Span::styled("n", Style::default().fg(MAC_RED)),
-            Span::raw(" 取消"),
+            Span::raw(crate::i18n::tr(" 取消", " Cancel")),
         ]));
         let block = Block::default()
             .borders(Borders::ALL).border_type(BorderType::Rounded)
-            .title(" 确认删除 ")
+            .title(crate::i18n::tr(" 确认删除 ", " Confirm Delete "))
             .border_style(Style::default().fg(MAC_RED));
         let popup_area = centered_rect(54, 6.min(area.height), area);
         frame.render_widget(Clear, popup_area);
@@ -1232,9 +1243,9 @@ fn draw_day_picker_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) 
     let mut lines: Vec<Line> = Vec::new();
     if days.is_empty() {
         lines.push(Line::from(if *kind == DayPickerKind::Logs {
-            "未读取到日志。"
+            crate::i18n::tr("未读取到日志。", "No logs read.")
         } else {
-            "未读取到命令历史。"
+            crate::i18n::tr("未读取到命令历史。", "No command history read.")
         }));
     } else {
         for (i, (d, n)) in days.iter().enumerate() {
@@ -1244,10 +1255,11 @@ fn draw_day_picker_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) 
                 Style::default().fg(MAC_WHITE)
             };
             lines.push(Line::from(Span::styled(
-                format!(
+                trf!(
                     "{}{} ({} 条)",
+                    "{}{} ({})",
                     if i == *selected { "◀ " } else { "  " },
-                    d,
+                    crate::i18n::fmt_day(d),
                     n
                 ),
                 style,
@@ -1256,13 +1268,15 @@ fn draw_day_picker_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) 
     }
 
     let title = if *kind == DayPickerKind::Logs {
-        format!(
+        trf!(
             " 选择日志日期（{} 天）  x 删除  Esc 取消 ",
+            " Pick log date ({} days)  x delete  Esc cancel ",
             days.len()
         )
     } else {
-        format!(
+        trf!(
             " 选择日期（{} 天）  Enter 筛选  a 全部  x 删除  Esc 取消 ",
+            " Pick date ({} days)  Enter filter  a all  x delete  Esc cancel ",
             days.len()
         )
     };
@@ -1303,7 +1317,7 @@ fn draw_service_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
 
     let mut lines: Vec<Line> = vec![
         Line::from(vec![
-            Span::styled(" 单元: ", Style::default().fg(MAC_GRAY)),
+            Span::styled(crate::i18n::tr(" 单元: ", " Unit: "), Style::default().fg(MAC_GRAY)),
             Span::styled(
                 unit.clone(),
                 Style::default().fg(MAC_BLUE).add_modifier(Modifier::BOLD),
@@ -1311,17 +1325,17 @@ fn draw_service_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
         ]),
         Line::from(vec![
             Span::styled(
-                format!(" 状态: {} / {}   自启: {}   加载: {}", active, sub, enabled, load),
+                trf!(" 状态: {} / {}   自启: {}   加载: {}", " State: {} / {}   Enabled: {}   Load: {}", active, sub, enabled, load),
                 Style::default().fg(active_color(active)),
             ),
         ]),
         Line::from(vec![
-            Span::styled(" 描述: ", Style::default().fg(MAC_GRAY)),
+            Span::styled(crate::i18n::tr(" 描述: ", " Description: "), Style::default().fg(MAC_GRAY)),
             Span::raw(description.clone()),
         ]),
         Line::from(""),
         Line::from(Span::styled(
-            " ── journal 日志 (↑↓/jk 滚动, Esc 关闭) ── ",
+            crate::i18n::tr(" ── journal 日志 (↑↓/jk 滚动, Esc 关闭) ── ", " ── journal log (↑↓/jk scroll, Esc close) ── "),
             Style::default().fg(MAC_YELLOW),
         )),
     ];
@@ -1331,7 +1345,7 @@ fn draw_service_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
 
     let block = Block::default()
         .borders(Borders::ALL).border_type(BorderType::Rounded)
-        .title(format!(" 服务详情: {} ", unit))
+        .title(trf!(" 服务详情: {} ", " Service: {} ", unit))
         .border_style(Style::default().fg(MAC_BLUE));
     let popup_area = centered_rect(92, area.height.saturating_sub(2), area);
     let inner = block.inner(popup_area);
@@ -1361,7 +1375,7 @@ fn draw_process_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
 
     let mut lines: Vec<Line> = vec![
         Line::from(vec![
-            Span::styled(" 进程: ", Style::default().fg(MAC_GRAY)),
+            Span::styled(crate::i18n::tr(" 进程: ", " Process: "), Style::default().fg(MAC_GRAY)),
             Span::styled(
                 format!("{} (PID {})", name, pid),
                 Style::default().fg(MAC_BLUE).add_modifier(Modifier::BOLD),
@@ -1369,12 +1383,13 @@ fn draw_process_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
         ]),
         Line::from(vec![
             Span::styled(
-                format!(" 用户: {}   状态: {}   线程: {}", user, state, threads),
+                trf!(" 用户: {}   状态: {}   线程: {}", " User: {}   State: {}   Threads: {}", user, state, threads),
                 Style::default().fg(MAC_GRAY),
             ),
             Span::styled(
-                format!(
+                trf!(
                     "   CPU: {:.1}%   内存: {}",
+                    "   CPU: {:.1}%   Memory: {}",
                     cpu_pct,
                     fmt_bytes(*rss)
                 ),
@@ -1383,7 +1398,7 @@ fn draw_process_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
         ]),
         Line::from(""),
         Line::from(Span::styled(
-            " ── 进程详情 (↑↓/jk 滚动, s=发信号, r=renice, Esc 关闭) ── ",
+            crate::i18n::tr(" ── 进程详情 (↑↓/jk 滚动, s=发信号, r=renice, Esc 关闭) ── ", " ── process detail (↑↓/jk scroll, s=signal, r=renice, Esc close) ── "),
             Style::default().fg(MAC_YELLOW),
         )),
     ];
@@ -1393,7 +1408,7 @@ fn draw_process_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
 
     let block = Block::default()
         .borders(Borders::ALL).border_type(BorderType::Rounded)
-        .title(format!(" 进程详情: {} ", name))
+        .title(trf!(" 进程详情: {} ", " Process: {} ", name))
         .border_style(Style::default().fg(MAC_BLUE));
     let popup_area = centered_rect(92, area.height.saturating_sub(2), area);
     let inner = block.inner(popup_area);
@@ -1445,7 +1460,7 @@ fn draw_net_edit_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
     let editing = app.input == InputMode::NetField;
 
     let method_label = if method == "manual" {
-        "manual (静态)"
+        crate::i18n::tr("manual (静态)", "manual (static)")
     } else if method == "auto" {
         "auto (DHCP)"
     } else {
@@ -1455,28 +1470,28 @@ fn draw_net_edit_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
     let gray = Style::default().fg(MAC_GRAY);
     let mut lines: Vec<Line> = vec![
         Line::from(vec![
-            Span::styled(" 接口: ", gray),
+            Span::styled(crate::i18n::tr(" 接口: ", " Interface: "), gray),
             Span::styled(
                 iface.clone(),
                 Style::default().fg(MAC_BLUE).add_modifier(Modifier::BOLD),
             ),
-            Span::styled("   连接: ", gray),
+            Span::styled(crate::i18n::tr("   连接: ", "   Connection: "), gray),
             Span::styled(con.clone(), Style::default().fg(MAC_BLUE)),
         ]),
         Line::from(""),
         Line::from(Span::styled(
-            " 选中字段后回车编辑；方式字段回车切换；a 应用；Esc 关闭 ",
+            crate::i18n::tr(" 选中字段后回车编辑；方式字段回车切换；a 应用；Esc 关闭 ", " Enter to edit; Enter on method toggles; a apply; Esc close "),
             Style::default().fg(MAC_YELLOW),
         )),
         Line::from(""),
-        net_field_row("方式", method_label.to_string(), 0, app.net_field, editing),
-        net_field_row("地址", addresses.clone(), 1, app.net_field, editing),
-        net_field_row("网关", gateway.clone(), 2, app.net_field, editing),
+        net_field_row(crate::i18n::tr("方式", "Method"), method_label.to_string(), 0, app.net_field, editing),
+        net_field_row(crate::i18n::tr("地址", "Address"), addresses.clone(), 1, app.net_field, editing),
+        net_field_row(crate::i18n::tr("网关", "Gateway"), gateway.clone(), 2, app.net_field, editing),
         net_field_row("DNS ", dns.clone(), 3, app.net_field, editing),
     ];
     if let Some(m) = msg {
         lines.push(Line::from(""));
-        let color = if m.starts_with("应用失败") {
+        let color = if m.starts_with("应用失败") || m.starts_with("Failed") {
             MAC_RED
         } else {
             MAC_GREEN
@@ -1489,14 +1504,14 @@ fn draw_net_edit_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
     if editing {
         lines.push(Line::from(""));
         lines.push(Line::from(vec![
-            Span::styled(" 输入: ", Style::default().fg(MAC_YELLOW)),
+            Span::styled(crate::i18n::tr(" 输入: ", " Input: "), Style::default().fg(MAC_YELLOW)),
             Span::raw(app.input_buf.clone()),
         ]));
     }
 
     let block = Block::default()
         .borders(Borders::ALL).border_type(BorderType::Rounded)
-        .title(format!(" 编辑网络: {} ", iface))
+        .title(trf!(" 编辑网络: {} ", " Edit Network: {} ", iface))
         .border_style(Style::default().fg(MAC_BLUE));
     let h = (lines.len() as u16 + 2).min(area.height);
     let popup_area = centered_rect(72, h, area);
@@ -1659,7 +1674,7 @@ fn core_legend(s: &Snapshot, width: u16) -> Paragraph<'static> {
 
 fn temp_lines(s: &Snapshot) -> Vec<Line<'static>> {
     if s.temps.is_empty() {
-        return vec![Line::from("无传感器数据")];
+        return vec![Line::from(crate::i18n::tr("无传感器数据", "No sensor data"))];
     }
     s.temps
         .iter()
@@ -1691,9 +1706,9 @@ fn header_style() -> Style {
 fn sort_label(s: ProcSort) -> &'static str {
     match s {
         ProcSort::Cpu => "CPU",
-        ProcSort::Mem => "内存",
+        ProcSort::Mem => crate::i18n::tr("内存", "Memory"),
         ProcSort::Pid => "PID",
-        ProcSort::Name => "名称",
+        ProcSort::Name => crate::i18n::tr("名称", "Name"),
     }
 }
 
@@ -1777,7 +1792,7 @@ fn fmt_usb_speed(raw: &str) -> String {
         "10000" => "10 Gbps (Super+)".to_string(),
         "20000" => "20 Gbps (3.2 2x2)".to_string(),
         "25000" => "25 Gbps".to_string(),
-        "" | "unknown" => "未知".to_string(),
+        "" | "unknown" => crate::i18n::tr("未知", "Unknown").to_string(),
         other => format!("{} Mbps", other),
     }
 }
@@ -1825,13 +1840,13 @@ fn fmt_dur(secs: u64) -> String {
     let m = (secs % 3600) / 60;
     let s = secs % 60;
     if d > 0 {
-        format!("{d}天{:02}时{:02}分", h, m)
+        trf!("{d}天{:02}时{:02}分", "{d}d {:02}h {:02}m", h, m)
     } else if h > 0 {
-        format!("{h}时{:02}分{:02}秒", m, s)
+        trf!("{h}时{:02}分{:02}秒", "{h}h {:02}m {:02}s", m, s)
     } else if m > 0 {
-        format!("{m}分{:02}秒", s)
+        trf!("{m}分{:02}秒", "{m}m {:02}s", s)
     } else {
-        format!("{s}秒")
+        trf!("{s}秒", "{s}s")
     }
 }
 
