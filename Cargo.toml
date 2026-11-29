@@ -3,6 +3,8 @@ name = "sysmon"
 version = "0.1.0"
 edition = "2021"
 description = "A fast, stable terminal system monitor for Linux"
+license = "MIT"
+authors = ["Wenhao Jia <2056887151@qq.com>"]
 
 [dependencies]
 ratatui = "0.29"
