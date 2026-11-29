@@ -322,7 +322,7 @@ fn draw_memory(frame: &mut ratatui::Frame<'_>, area: Rect, s: &Snapshot) {
             Constraint::Length(3),
             Constraint::Min(12),
             Constraint::Length(3),
-            Constraint::Length(11),
+            Constraint::Length(7),
         ])
         .split(area);
 
@@ -360,30 +360,41 @@ fn draw_memory(frame: &mut ratatui::Frame<'_>, area: Rect, s: &Snapshot) {
         }));
     frame.render_widget(swap_gauge, rows[2]);
 
-    let mut lines = vec![
-        Line::from(Span::styled(
+    frame.render_widget(
+        Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(" 内存明细 "),
+        rows[3],
+    );
+
+    let detail = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(1), Constraint::Length(2), Constraint::Min(0)])
+        .margin(1)
+        .split(rows[3]);
+
+    frame.render_widget(
+        Paragraph::new(Line::from(Span::styled(
             format!(" 使用率  {}", bar_str(mem_pct, 30)),
             Style::default().fg(pct_color(mem_pct)),
-        )),
-        Line::from(""),
-    ];
-    for (k, v) in [
+        ))),
+        detail[0],
+    );
+
+    let mem_fields = [
         ("总量", s.mem.total),
         ("已用", s.mem.used),
         ("可用", s.mem.available),
         ("空闲", s.mem.free),
         ("缓冲区", s.mem.buffers),
         ("缓存", s.mem.cached),
-    ] {
-        lines.push(Line::from(vec![
-            Span::styled(format!(" {k:<6} "), Style::default().fg(MAC_GRAY)),
-            Span::raw(fmt_bytes(v)),
-        ]));
-    }
-    frame.render_widget(
-        Paragraph::new(lines).block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(" 内存明细 ")),
-        rows[3],
+    ];
+    let mem_table = Table::new(
+        vec![
+            Row::new(mem_fields.iter().map(|(k, _)| Span::styled(*k, Style::default().fg(MAC_GRAY)))),
+            Row::new(mem_fields.iter().map(|(_, v)| Span::raw(fmt_bytes(*v)))),
+        ],
+        [Constraint::Percentage(16); 6],
     );
+    frame.render_widget(mem_table, detail[1]);
 }
 
 // ---------------------------------------------------------------------------
