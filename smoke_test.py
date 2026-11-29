@@ -153,3 +153,12 @@ if __name__ == '__main__':
     show('logs date picker multi-day',
          run_scenario([(1.0, '9'), (2.5, 'd')],
                       snapshot_at=4.5, quit_at=5.5))
+
+
+    # 20. Network page now also lists listening ports + owning process
+    show('network ports',
+         run_scenario([(1.0, '7')], snapshot_at=4.0, quit_at=5.0))
+
+    # 21. Service action (start) as non-root: must surface an error toast
+    show('service start toast (non-root)',
+         run_scenario([(1.0, '5'), (2.5, 't')], snapshot_at=3.2, quit_at=4.5))

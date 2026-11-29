@@ -417,6 +417,128 @@ pub fn read_net_ips() -> Vec<(String, String)> {
     out
 }
 
+// ---------- Listening sockets (ports in use + owning process) ----------
+
+pub struct OpenPort {
+    pub proto: String,
+    pub local: String,
+    pub pid: i32,
+    pub process: String,
+}
+
+/// Decode a `/proc/net/{tcp,tcp6,udp,udp6}` hex address into human form.
+fn decode_ip(hex: &str, is_v6: bool) -> String {
+    if !is_v6 {
+        let mut b = [0u8; 4];
+        for i in 0..4 {
+            let hi = hex.as_bytes().get(i * 2).copied().unwrap_or(b'0');
+            let lo = hex.as_bytes().get(i * 2 + 1).copied().unwrap_or(b'0');
+            let pair = [hi, lo];
+            let s = std::str::from_utf8(&pair).unwrap_or("00");
+            b[i] = u8::from_str_radix(s, 16).unwrap_or(0);
+        }
+        // Stored little-endian: bytes are reversed from the dotted form.
+        return format!("{}.{}.{}.{}", b[3], b[2], b[1], b[0]);
+    }
+    let mut groups = [0u16; 8];
+    for g in 0..4 {
+        let chunk = &hex[g * 8..g * 8 + 8];
+        let v = u32::from_str_radix(chunk, 16).unwrap_or(0);
+        groups[g * 2] = (v & 0xFFFF) as u16;
+        groups[g * 2 + 1] = (v >> 16) as u16;
+    }
+    if groups.iter().all(|&x| x == 0) {
+        return "::".to_string();
+    }
+    let parts: Vec<String> = groups.iter().map(|g| format!("{:x}", g)).collect();
+    parts.join(":")
+}
+
+/// All listening TCP/UDP sockets (world-readable from `/proc/net/*`), with the
+/// owning process resolved by scanning `/proc/*/fd` for each socket's inode.
+/// Process info is only resolvable for the current user's processes (or all
+/// when running as root); unresolved entries get `pid == 0` / empty name.
+pub fn read_open_ports() -> Vec<OpenPort> {
+    // inode -> pid, and pid -> comm (process name).
+    let mut inode_pid: HashMap<u64, i32> = HashMap::new();
+    let mut pid_name: HashMap<i32, String> = HashMap::new();
+    if let Ok(entries) = fs::read_dir("/proc") {
+        for e in entries.flatten() {
+            let pid: i32 = match e.file_name().to_string_lossy().parse() {
+                Ok(p) => p,
+                Err(_) => continue,
+            };
+            if let Ok(comm) = fs::read_to_string(format!("/proc/{pid}/comm")) {
+                pid_name.insert(pid, comm.trim().to_string());
+            }
+            if let Ok(fds) = fs::read_dir(format!("/proc/{pid}/fd")) {
+                for fd in fds.flatten() {
+                    if let Ok(target) = fs::read_link(fd.path()) {
+                        let t = target.to_string_lossy();
+                        if let Some(rest) = t.strip_prefix("socket:[") {
+                            if let Some(ino) = rest.strip_suffix(']') {
+                                if let Ok(ino) = ino.parse::<u64>() {
+                                    inode_pid.entry(ino).or_insert(pid);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let mut out = Vec::new();
+    for (file, proto, is_v6) in [
+        ("/proc/net/tcp", "TCP", false),
+        ("/proc/net/tcp6", "TCP6", true),
+        ("/proc/net/udp", "UDP", false),
+        ("/proc/net/udp6", "UDP6", true),
+    ] {
+        let Ok(s) = fs::read_to_string(file) else { continue };
+        for line in s.lines().skip(1) {
+            let f: Vec<&str> = line.split_whitespace().collect();
+            if f.len() < 10 {
+                continue;
+            }
+            // f[1] = "0100007F:1F90" (hex addr : hex port)
+            let Some((ip_hex, port_hex)) = f[1].rsplit_once(':') else { continue };
+            let port = u16::from_str_radix(port_hex, 16).unwrap_or(0);
+            if port == 0 {
+                continue;
+            }
+            // TCP: only LISTEN (0A). UDP is connectionless: any bound port counts.
+            let is_tcp = proto.starts_with("TCP");
+            if is_tcp && f[3] != "0A" {
+                continue;
+            }
+            let inode: u64 = f[9].parse().unwrap_or(0);
+            let ip = decode_ip(ip_hex, is_v6);
+            let local = if is_v6 {
+                format!("[{}]:{}", ip, port)
+            } else {
+                format!("{}:{}", ip, port)
+            };
+            let (pid, process) = if inode != 0 {
+                match inode_pid.get(&inode) {
+                    Some(&p) => (p, pid_name.get(&p).cloned().unwrap_or_default()),
+                    None => (0, String::new()),
+                }
+            } else {
+                (0, String::new())
+            };
+            out.push(OpenPort {
+                proto: proto.to_string(),
+                local,
+                pid,
+                process,
+            });
+        }
+    }
+    out.sort_by(|a, b| a.proto.cmp(&b.proto).then_with(|| a.local.cmp(&b.local)));
+    out
+}
+
 // ---------- USB ----------
 
 pub struct UsbRaw {
@@ -1025,6 +1147,33 @@ pub fn apply_nm_config(
         return Err(format!("nmcli con up 失败: {}", err.trim()));
     }
     Ok(format!("已应用并激活连接「{con}」"))
+}
+
+/// Run a systemctl action (start / stop / restart / enable / disable) on a
+/// unit. Requires root for system units; the error is surfaced verbatim.
+pub fn service_action(action: &str, unit: &str) -> Result<String, String> {
+    let out = Command::new("systemctl")
+        .args([action, unit])
+        .output()
+        .map_err(|e| format!("无法运行 systemctl: {e}"))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        let err = err.trim();
+        return Err(if err.is_empty() {
+            format!("systemctl {action} {unit} 失败")
+        } else {
+            err.to_string()
+        });
+    }
+    let verb = match action {
+        "start" => "启动",
+        "stop" => "停止",
+        "restart" => "重启",
+        "enable" => "启用",
+        "disable" => "禁用",
+        _ => action,
+    };
+    Ok(format!("已{verb}服务 {unit}"))
 }
 
 

@@ -209,6 +209,8 @@ pub struct App {
     pub cmd_day_filter: Option<String>,
     pub force_logs: Arc<AtomicBool>,
     pub force_cmds: Arc<AtomicBool>,
+    pub toast: Option<(String, bool)>,
+    pub toast_at: u64,
 }
 
 impl App {
@@ -236,6 +238,8 @@ impl App {
             cmd_day_filter: None,
             force_logs,
             force_cmds,
+            toast: None,
+            toast_at: 0,
         }
     }
 
@@ -317,6 +321,8 @@ impl App {
             KeyCode::Home | KeyCode::Char('g') => self.proc_selected = 0,
             KeyCode::End | KeyCode::Char('G') => self.proc_selected = usize::MAX,
             KeyCode::Enter => self.open_proc_detail(),
+            KeyCode::Char('x') => self.kill_selected(15),
+            KeyCode::Char('X') => self.kill_selected(9),
             _ => {}
         }
     }
@@ -340,6 +346,11 @@ impl App {
             KeyCode::Home | KeyCode::Char('g') => self.svc_selected = 0,
             KeyCode::End | KeyCode::Char('G') => self.svc_selected = usize::MAX,
             KeyCode::Enter => self.open_svc_detail(),
+            KeyCode::Char('t') => self.svc_action("start"),
+            KeyCode::Char('s') => self.svc_action("stop"),
+            KeyCode::Char('r') => self.svc_action("restart"),
+            KeyCode::Char('e') => self.svc_action("enable"),
+            KeyCode::Char('d') => self.svc_action("disable"),
             _ => {}
         }
     }
@@ -402,6 +413,45 @@ impl App {
             KeyCode::Home | KeyCode::Char('g') => self.cmds_scroll = 0,
             KeyCode::End | KeyCode::Char('G') => self.cmds_scroll = usize::MAX,
             _ => {}
+        }
+    }
+
+    /// Show a transient status message (green = success, red = error) in the
+    /// bottom bar for the next 5 seconds.
+    fn set_toast(&mut self, msg: String, is_error: bool) {
+        self.toast = Some((msg, is_error));
+        self.toast_at = self.snapshot.timestamp;
+    }
+
+    /// Send a signal to the process currently selected in the process list.
+    fn kill_selected(&mut self, sig: i32) {
+        let procs = sorted_processes(&self.snapshot, self.proc_sort, &self.proc_filter);
+        let Some(p) = procs.get(self.proc_selected) else {
+            self.set_toast("没有选中的进程".to_string(), true);
+            return;
+        };
+        let pid = p.pid;
+        let r = unsafe { libc::kill(pid, sig) };
+        let label = if sig == 9 { "SIGKILL" } else if sig == 15 { "SIGTERM" } else { "信号" };
+        let (msg, err) = if r == 0 {
+            (format!("已向 {label} ({pid}) 发送 {sig}"), false)
+        } else {
+            let e = std::io::Error::last_os_error();
+            (format!("kill {pid} 失败: {e}"), true)
+        };
+        self.set_toast(msg, err);
+    }
+
+    /// Run a systemctl action against the currently selected service.
+    fn svc_action(&mut self, action: &str) {
+        let svcs = sorted_services(&self.snapshot, &self.svc_filter);
+        let Some(svc) = svcs.get(self.svc_selected) else {
+            self.set_toast("没有选中的服务".to_string(), true);
+            return;
+        };
+        match crate::collect::service_action(action, &svc.unit) {
+            Ok(msg) => self.set_toast(msg, false),
+            Err(e) => self.set_toast(format!("{action} {} 失败: {e}", svc.unit), true),
         }
     }
 
@@ -887,7 +937,14 @@ impl App {
                 if let Some(pid) = self.kill_pid {
                     if let Ok(sig) = self.input_buf.trim().parse::<i32>() {
                         if (1..=64).contains(&sig) {
-                            unsafe { libc::kill(pid, sig) };
+                            let r = unsafe { libc::kill(pid, sig) };
+                            let (msg, err) = if r == 0 {
+                                (format!("已向进程 {pid} 发送信号 {sig}"), false)
+                            } else {
+                                let e = std::io::Error::last_os_error();
+                                (format!("发送信号 {sig} 到进程 {pid} 失败: {e}"), true)
+                            };
+                            self.set_toast(msg, err);
                         }
                     }
                 }
@@ -897,7 +954,15 @@ impl App {
                 if let Some(pid) = self.kill_pid {
                     if let Ok(nice) = self.input_buf.trim().parse::<i32>() {
                         let nice = nice.clamp(-20, 19);
-                        unsafe { libc::setpriority(libc::PRIO_PROCESS, pid as libc::id_t, nice) };
+                        let r =
+                            unsafe { libc::setpriority(libc::PRIO_PROCESS, pid as libc::id_t, nice) };
+                        let (msg, err) = if r == 0 {
+                            (format!("已调整进程 {pid} 的 nice 为 {nice}"), false)
+                        } else {
+                            let e = std::io::Error::last_os_error();
+                            (format!("调整进程 {pid} nice 失败: {e}"), true)
+                        };
+                        self.set_toast(msg, err);
                     }
                 }
                 self.popup = Popup::None;

@@ -93,34 +93,50 @@ pub fn draw(frame: &mut ratatui::Frame<'_>, app: &mut App) {
         Tab::Commands => draw_commands(frame, chunks[1], app),
     }
 
-    // Bottom bar: input prompt while typing, otherwise help.
+    // Bottom bar: input prompt while typing, transient toast, otherwise help.
     if app.input != InputMode::None {
         frame.render_widget(
             Paragraph::new(input_prompt_line(app)).style(Style::default().fg(MAC_YELLOW)),
             chunks[2],
         );
     } else {
-        let help = Line::from(vec![
-            Span::raw(" "),
-            Span::styled("q", Style::default().fg(MAC_BLUE)),
-            Span::raw(" 退出   "),
-            Span::styled("Tab/1-0", Style::default().fg(MAC_BLUE)),
-            Span::raw(" 切换   "),
-            Span::styled("↑↓/j k", Style::default().fg(MAC_BLUE)),
-            Span::raw(" 滚动   "),
-            Span::styled("g/G", Style::default().fg(MAC_BLUE)),
-            Span::raw(" 跳转   "),
-            Span::styled("Enter", Style::default().fg(MAC_BLUE)),
-            Span::raw(" 详情   "),
-            Span::styled("/", Style::default().fg(MAC_BLUE)),
-            Span::raw(" 搜索   "),
-            Span::styled("?", Style::default().fg(MAC_BLUE)),
-            Span::raw(" 帮助"),
-        ]);
-        frame.render_widget(
-            Paragraph::new(help).style(Style::default().fg(MAC_GRAY)),
-            chunks[2],
-        );
+        let toast_age = match &app.toast {
+            Some(_) => app.snapshot.timestamp.saturating_sub(app.toast_at),
+            None => u64::MAX,
+        };
+        if toast_age <= 5 {
+            let (msg, is_error) = app.toast.as_ref().unwrap();
+            let color = if *is_error { MAC_RED } else { MAC_GREEN };
+            frame.render_widget(
+                Paragraph::new(Line::from(Span::styled(
+                    format!(" {msg}"),
+                    Style::default().fg(color).add_modifier(Modifier::BOLD),
+                ))),
+                chunks[2],
+            );
+        } else {
+            let help = Line::from(vec![
+                Span::raw(" "),
+                Span::styled("q", Style::default().fg(MAC_BLUE)),
+                Span::raw(" 退出   "),
+                Span::styled("Tab/1-0", Style::default().fg(MAC_BLUE)),
+                Span::raw(" 切换   "),
+                Span::styled("↑↓/j k", Style::default().fg(MAC_BLUE)),
+                Span::raw(" 滚动   "),
+                Span::styled("g/G", Style::default().fg(MAC_BLUE)),
+                Span::raw(" 跳转   "),
+                Span::styled("Enter", Style::default().fg(MAC_BLUE)),
+                Span::raw(" 详情   "),
+                Span::styled("/", Style::default().fg(MAC_BLUE)),
+                Span::raw(" 搜索   "),
+                Span::styled("?", Style::default().fg(MAC_BLUE)),
+                Span::raw(" 帮助"),
+            ]);
+            frame.render_widget(
+                Paragraph::new(help).style(Style::default().fg(MAC_GRAY)),
+                chunks[2],
+            );
+        }
     }
 
     // Detail popups
@@ -420,13 +436,13 @@ fn draw_processes(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
 
     let block = Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(if app.proc_filter.is_empty() {
         format!(
-            " 进程 ({} 个 · 按 {} 排序)  c/m/p/n 排序  /=搜索  Enter=详情  ",
+            " 进程 ({} 个 · 按 {} 排序)  c/m/p/n 排序  /=搜索  Enter=详情  x/X kill  ",
             procs.len(),
             sort_label(app.proc_sort)
         )
     } else {
         format!(
-            " 进程 ({} 个 · 按 {} 排序)  c/m/p/n 排序  过滤: {}  /=搜索  Enter=详情  ",
+            " 进程 ({} 个 · 按 {} 排序)  c/m/p/n 排序  过滤: {}  /=搜索  Enter=详情  x/X kill  ",
             procs.len(),
             sort_label(app.proc_sort),
             app.proc_filter
@@ -522,10 +538,10 @@ fn draw_services(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
     }
 
     let block = Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(if app.svc_filter.is_empty() {
-        format!(" 服务 ({} 个)  /=搜索  Enter=详情  ", svcs.len())
+        format!(" 服务 ({} 个)  /=搜索  Enter=详情  t/s/r/e/d 操作  ", svcs.len())
     } else {
         format!(
-            " 服务 ({} 个)  过滤: {}  /=搜索  Enter=详情  ",
+            " 服务 ({} 个)  过滤: {}  /=搜索  Enter=详情  t/s/r/e/d 操作  ",
             svcs.len(),
             app.svc_filter
         )
@@ -660,9 +676,16 @@ fn draw_disks(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
 
 fn draw_network(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
     let s = &app.snapshot;
+
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Min(8), Constraint::Min(8)])
+        .split(area);
+
+    // Top: interfaces.
     let header = Row::new(vec!["接口", "IP地址", "接收", "发送", "接收累计", "发送累计", "RX错误", "TX错误"])
         .style(header_style());
-    let rows: Vec<Row> = s
+    let if_rows: Vec<Row> = s
         .net
         .iter()
         .map(|n| {
@@ -684,7 +707,7 @@ fn draw_network(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
         })
         .collect();
     let table = Table::new(
-        rows,
+        if_rows,
         [
             Constraint::Length(12),
             Constraint::Length(26),
@@ -698,7 +721,44 @@ fn draw_network(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
     )
     .header(header)
     .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(format!(" 网络接口 ({} 个) ", s.net.len())));
-    frame.render_widget(table, area);
+    frame.render_widget(table, rows[0]);
+
+    // Bottom: listening ports + owning process.
+    let port_header = Row::new(vec!["协议", "本地地址", "进程", "PID"]).style(header_style());
+    let port_rows: Vec<Row> = s
+        .ports
+        .iter()
+        .map(|p| {
+            let process = if p.process.is_empty() {
+                Span::styled("—", Style::default().fg(MAC_DIM))
+            } else {
+                Span::styled(p.process.clone(), Style::default().fg(MAC_GREEN))
+            };
+            let pid = if p.pid == 0 {
+                Span::styled("—", Style::default().fg(MAC_DIM))
+            } else {
+                Span::raw(p.pid.to_string())
+            };
+            Row::new(vec![
+                Cell::from(Span::styled(p.proto.clone(), Style::default().fg(MAC_BLUE))),
+                Cell::from(Span::styled(p.local.clone(), Style::default().fg(MAC_YELLOW))),
+                Cell::from(process),
+                Cell::from(pid),
+            ])
+        })
+        .collect();
+    let port_table = Table::new(
+        port_rows,
+        [
+            Constraint::Length(8),
+            Constraint::Length(26),
+            Constraint::Min(20),
+            Constraint::Length(8),
+        ],
+    )
+    .header(port_header)
+    .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(format!(" 监听端口 ({} 个) ", s.ports.len())));
+    frame.render_widget(port_table, rows[1]);
 }
 
 // ---------------------------------------------------------------------------
@@ -963,6 +1023,8 @@ fn draw_help(frame: &mut ratatui::Frame<'_>, area: Rect) {
         Line::from(vec![key("日期弹窗 x"), Span::raw("  删除选中日期（需确认）")]),
         Line::from(vec![key("进程页 c / m / p / n"), Span::raw("  按 CPU / 内存 / PID / 名称 排序")]),
         Line::from(vec![key("进程详情 s / r"), Span::raw("  发送信号 / 调整 nice 优先级")]),
+        Line::from(vec![key("进程页 x / X"), Span::raw("  一键 SIGTERM / SIGKILL")]),
+        Line::from(vec![key("服务页 t / s / r / e / d"), Span::raw("  启动/停止/重启/启用/禁用")]),
         Line::from(vec![key("网络页 e"), Span::raw("  编辑网络配置（需 sudo）")]),
     ];
     let h = lines.len() as u16 + 2;

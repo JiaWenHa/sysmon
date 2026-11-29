@@ -117,6 +117,14 @@ pub struct CmdEntry {
     pub command: String,
 }
 
+#[derive(Clone)]
+pub struct PortInfo {
+    pub proto: String,
+    pub local: String,
+    pub pid: i32,
+    pub process: String,
+}
+
 #[derive(Clone, Default)]
 pub struct Snapshot {
     pub hostname: String,
@@ -148,6 +156,7 @@ pub struct Snapshot {
 
     pub logs: Vec<LogEntry>,
     pub commands: Vec<CmdEntry>,
+    pub ports: Vec<PortInfo>,
 }
 
 const HISTORY_LEN: usize = 120;
@@ -158,6 +167,7 @@ const USB_INTERVAL: u64 = 5; // seconds
 const LOG_INTERVAL: u64 = 10; // seconds
 const CMD_INTERVAL: u64 = 30; // seconds
 const NET_IP_INTERVAL: u64 = 30; // seconds
+const PORT_INTERVAL: u64 = 10; // seconds
 
 pub fn run_collector(
     shared: Arc<RwLock<Snapshot>>,
@@ -211,6 +221,8 @@ struct Collector {
     last_logs: Vec<LogEntry>,
     cmd_at: u64,
     last_cmds: Vec<CmdEntry>,
+    port_at: u64,
+    last_ports: Vec<PortInfo>,
     usbmon: Arc<collect::UsbMonStats>,
     usbmon_avail: Arc<AtomicBool>,
     force_logs: Arc<AtomicBool>,
@@ -257,6 +269,8 @@ impl Collector {
             last_logs: Vec::new(),
             cmd_at: 0,
             last_cmds: Vec::new(),
+            port_at: 0,
+            last_ports: Vec::new(),
             usbmon,
             usbmon_avail,
             force_logs,
@@ -299,6 +313,7 @@ impl Collector {
         self.collect_usb(&mut snap, now);
         self.collect_logs(&mut snap, now);
         self.collect_commands(&mut snap, now);
+        self.collect_ports(&mut snap, now);
 
         snap
     }
@@ -595,6 +610,22 @@ impl Collector {
             self.cmd_at = now;
         }
         snap.commands = self.last_cmds.clone();
+    }
+
+    fn collect_ports(&mut self, snap: &mut Snapshot, now: u64) {
+        if now.saturating_sub(self.port_at) >= PORT_INTERVAL {
+            self.last_ports = collect::read_open_ports()
+                .into_iter()
+                .map(|p| PortInfo {
+                    proto: p.proto,
+                    local: p.local,
+                    pid: p.pid,
+                    process: p.process,
+                })
+                .collect();
+            self.port_at = now;
+        }
+        snap.ports = self.last_ports.clone();
     }
 }
 
