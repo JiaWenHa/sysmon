@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-use crate::snapshot::{ProcInfo, ServiceInfo, Snapshot};
+use crate::snapshot::{PortInfo, ProcInfo, ServiceInfo, Snapshot};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
@@ -186,6 +186,25 @@ pub fn sorted_services(snapshot: &Snapshot, filter: &str) -> Vec<ServiceInfo> {
         .collect()
 }
 
+/// Listening ports filtered case-insensitively by proto / local address / process / pid.
+pub fn filtered_ports(snapshot: &Snapshot, filter: &str) -> Vec<PortInfo> {
+    if filter.is_empty() {
+        return snapshot.ports.clone();
+    }
+    let f = filter.to_lowercase();
+    snapshot
+        .ports
+        .iter()
+        .filter(|p| {
+            p.proto.to_lowercase().contains(&f)
+                || p.local.to_lowercase().contains(&f)
+                || p.process.to_lowercase().contains(&f)
+                || p.pid.to_string().contains(&f)
+        })
+        .cloned()
+        .collect()
+}
+
 pub struct App {
     pub tab: Tab,
     pub snapshot: Snapshot,
@@ -205,9 +224,8 @@ pub struct App {
     pub cmds_scroll: usize,
     pub net_selected: usize,
     pub net_field: usize,
-    pub port_selected: usize,
     pub port_scroll: usize,
-    pub net_focus_ports: bool,
+    pub port_filter: String,
     pub log_filter: String,
     pub cmd_day_filter: Option<String>,
     pub force_logs: Arc<AtomicBool>,
@@ -237,9 +255,8 @@ impl App {
             cmds_scroll: 0,
             net_selected: 0,
             net_field: 0,
-            port_selected: 0,
             port_scroll: 0,
-            net_focus_ports: false,
+            port_filter: String::new(),
             log_filter: String::new(),
             cmd_day_filter: None,
             force_logs,
@@ -363,59 +380,37 @@ impl App {
 
     fn handle_net_key(&mut self, key: &KeyEvent) {
         let n_if = self.snapshot.net.len();
-        let n_ports = self.snapshot.ports.len();
+        let n_ports = filtered_ports(&self.snapshot, &self.port_filter).len();
+        let total = n_if + n_ports;
         match key.code {
-            // Space toggles focus between the interfaces and ports tables.
-            KeyCode::Char(' ') => self.net_focus_ports = !self.net_focus_ports,
+            KeyCode::Char('/') | KeyCode::Char('f') => {
+                // Search filters the ports list (the large, scrollable table).
+                self.input = InputMode::Search;
+                self.input_buf = self.port_filter.clone();
+                self.net_selected = n_if.min(total.saturating_sub(1));
+                self.port_scroll = 0;
+            }
             KeyCode::Char('e') | KeyCode::Enter => {
-                if self.net_focus_ports {
-                    self.set_toast("端口列表不支持编辑（按空格切换到接口列表）".to_string(), true);
-                } else {
+                if self.net_selected < n_if {
                     self.open_net_edit();
+                } else {
+                    self.set_toast("端口无需编辑（可用 / 搜索过滤）".to_string(), false);
                 }
             }
             KeyCode::Up | KeyCode::Char('k') => {
-                if self.net_focus_ports {
-                    self.port_selected = self.port_selected.saturating_sub(1);
-                } else {
-                    self.net_selected = self.net_selected.saturating_sub(1);
-                }
+                self.net_selected = self.net_selected.saturating_sub(1);
             }
             KeyCode::Down | KeyCode::Char('j') => {
-                if self.net_focus_ports {
-                    self.port_selected = (self.port_selected + 1).min(n_ports.saturating_sub(1));
-                } else {
-                    self.net_selected = (self.net_selected + 1).min(n_if.saturating_sub(1));
-                }
+                self.net_selected = (self.net_selected + 1).min(total.saturating_sub(1));
             }
             KeyCode::PageUp => {
-                if self.net_focus_ports {
-                    self.port_selected = self.port_selected.saturating_sub(10);
-                } else {
-                    self.net_selected = self.net_selected.saturating_sub(10);
-                }
+                self.net_selected = self.net_selected.saturating_sub(10);
             }
             KeyCode::PageDown => {
-                if self.net_focus_ports {
-                    self.port_selected = self.port_selected.saturating_add(10).min(n_ports.saturating_sub(1));
-                } else {
-                    self.net_selected = self.net_selected.saturating_add(10).min(n_if.saturating_sub(1));
-                }
+                self.net_selected = (self.net_selected + 10).min(total.saturating_sub(1));
             }
-            KeyCode::Home | KeyCode::Char('g') => {
-                if self.net_focus_ports {
-                    self.port_selected = 0;
-                } else {
-                    self.net_selected = 0;
-                }
-            }
-            KeyCode::End | KeyCode::Char('G') => {
-                if self.net_focus_ports {
-                    self.port_selected = n_ports.saturating_sub(1);
-                } else {
-                    self.net_selected = n_if.saturating_sub(1);
-                }
-            }
+            KeyCode::Home | KeyCode::Char('g') => self.net_selected = 0,
+            KeyCode::End | KeyCode::Char('G') => self.net_selected = total.saturating_sub(1),
             _ => {}
         }
     }
@@ -912,6 +907,7 @@ impl App {
                         Tab::Processes => self.proc_filter.clear(),
                         Tab::Services => self.svc_filter.clear(),
                         Tab::Logs => self.log_filter.clear(),
+                        Tab::Network => self.port_filter.clear(),
                         _ => {}
                     }
                 }
@@ -972,6 +968,11 @@ impl App {
             Tab::Logs => {
                 self.log_filter = self.input_buf.clone();
                 self.logs_scroll = 0;
+            }
+            Tab::Network => {
+                self.port_filter = self.input_buf.clone();
+                self.net_selected = self.snapshot.net.len();
+                self.port_scroll = 0;
             }
             _ => {}
         }

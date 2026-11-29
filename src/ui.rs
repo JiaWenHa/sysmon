@@ -13,7 +13,8 @@ use ratatui::{
 };
 
 use crate::app::{
-    sorted_processes, sorted_services, App, DayPickerKind, InputMode, Popup, ProcSort, Tab,
+    filtered_ports, sorted_processes, sorted_services, App, DayPickerKind, InputMode, Popup,
+    ProcSort, Tab,
 };
 use crate::snapshot::Snapshot;
 
@@ -676,7 +677,12 @@ fn draw_disks(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
 
 fn draw_network(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
     let s = &app.snapshot;
-    let focus_ports = app.net_focus_ports;
+    let ports = filtered_ports(s, &app.port_filter);
+    let n_if = s.net.len();
+    let total = n_if + ports.len();
+
+    // Clamp the flat cursor into range.
+    app.net_selected = app.net_selected.min(total.saturating_sub(1));
 
     let rows = Layout::default()
         .direction(Direction::Vertical)
@@ -684,16 +690,7 @@ fn draw_network(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
         .split(area);
 
     // Top: interfaces.
-    let if_border = if focus_ports {
-        Style::default().fg(MAC_DIM)
-    } else {
-        Style::default().fg(MAC_BLUE).add_modifier(Modifier::BOLD)
-    };
-    let if_title = if focus_ports {
-        format!(" 网络接口 ({} 个) ", s.net.len())
-    } else {
-        format!("▶ 网络接口 ({} 个) ", s.net.len())
-    };
+    let if_title = format!(" 网络接口 ({} 个)  ", n_if);
     let header = Row::new(vec!["接口", "IP地址", "接收", "发送", "接收累计", "发送累计", "RX错误", "TX错误"])
         .style(header_style());
     let if_rows: Vec<Row> = s
@@ -716,7 +713,7 @@ fn draw_network(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
                 Cell::from(n.rx_errors.to_string()),
                 Cell::from(n.tx_errors.to_string()),
             ]);
-            if !focus_ports && i == app.net_selected {
+            if i == app.net_selected {
                 row.style(Style::default().bg(MAC_BLUE).fg(MAC_WHITE))
             } else {
                 row
@@ -741,44 +738,42 @@ fn draw_network(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
         Block::default()
             .borders(Borders::ALL)
             .border_type(BorderType::Rounded)
-            .border_style(if_border)
             .title(if_title),
     );
     frame.render_widget(table, rows[0]);
 
-    // Bottom: listening ports + owning process.
-    let port_border = if focus_ports {
-        Style::default().fg(MAC_BLUE).add_modifier(Modifier::BOLD)
+    // Bottom: listening ports + owning process (filtered).
+    let port_title = if app.port_filter.is_empty() {
+        format!(" 监听端口 ({} 个)  /=搜索  ", ports.len())
     } else {
-        Style::default().fg(MAC_DIM)
-    };
-    let port_title = if focus_ports {
-        format!("▶ 监听端口 ({} 个) ", s.ports.len())
-    } else {
-        format!(" 监听端口 ({} 个) ", s.ports.len())
+        format!(
+            " 监听端口 ({}/{} 个) 过滤: {}  ",
+            ports.len(),
+            s.ports.len(),
+            app.port_filter
+        )
     };
     let port_block = Block::default()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(port_border)
         .title(port_title);
     let port_inner = port_block.inner(rows[1]);
     let port_visible = port_inner.height.saturating_sub(1) as usize;
-    let n_ports = s.ports.len();
 
-    // Clamp selection and keep it visible (ports only — interfaces rarely overflow).
-    app.port_selected = app.port_selected.min(n_ports.saturating_sub(1));
-    let max_scroll = n_ports.saturating_sub(port_visible.max(1));
-    if app.port_selected < app.port_scroll {
-        app.port_scroll = app.port_selected;
-    } else if app.port_selected >= app.port_scroll + port_visible.max(1) {
-        app.port_scroll = app.port_selected - port_visible.max(1) + 1;
+    // Auto-scroll the ports window so the selected port stays visible.
+    if app.net_selected >= n_if {
+        let sel_port = app.net_selected - n_if;
+        let max_scroll = ports.len().saturating_sub(port_visible.max(1));
+        if sel_port < app.port_scroll {
+            app.port_scroll = sel_port;
+        } else if sel_port >= app.port_scroll + port_visible.max(1) {
+            app.port_scroll = sel_port - port_visible.max(1) + 1;
+        }
+        app.port_scroll = app.port_scroll.min(max_scroll);
     }
-    app.port_scroll = app.port_scroll.min(max_scroll);
 
     let port_header = Row::new(vec!["协议", "本地地址", "进程", "PID"]).style(header_style());
-    let port_rows: Vec<Row> = s
-        .ports
+    let port_rows: Vec<Row> = ports
         .iter()
         .skip(app.port_scroll)
         .take(port_visible)
@@ -800,7 +795,7 @@ fn draw_network(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
                 Cell::from(process),
                 Cell::from(pid),
             ]);
-            if focus_ports && app.port_scroll + i == app.port_selected {
+            if n_if + app.port_scroll + i == app.net_selected {
                 row.style(Style::default().bg(MAC_BLUE).fg(MAC_WHITE))
             } else {
                 row
@@ -1086,7 +1081,7 @@ fn draw_help(frame: &mut ratatui::Frame<'_>, area: Rect) {
         Line::from(vec![key("进程页 x / X"), Span::raw("  一键 SIGTERM / SIGKILL")]),
         Line::from(vec![key("服务页 t / s / r / e / d"), Span::raw("  启动/停止/重启/启用/禁用")]),
         Line::from(vec![key("网络页 e"), Span::raw("  编辑网络配置（需 sudo）")]),
-        Line::from(vec![key("网络页 空格"), Span::raw("  切换接口/端口焦点，↑↓ 选择")]),
+        Line::from(vec![key("网络页 /"), Span::raw("  搜索端口，↑↓ 连续选择接口和端口")]),
     ];
     let h = lines.len() as u16 + 2;
     let popup = centered_rect(60, h, area);
@@ -1114,6 +1109,7 @@ fn input_prompt_line(app: &App) -> Line<'static> {
             let label = match app.tab {
                 Tab::Processes => " 搜索进程: ",
                 Tab::Logs => " 搜索日志: ",
+                Tab::Network => " 搜索端口: ",
                 _ => " 搜索服务: ",
             };
             Line::from(vec![
