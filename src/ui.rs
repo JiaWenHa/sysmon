@@ -674,8 +674,9 @@ fn draw_disks(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
 // Network
 // ---------------------------------------------------------------------------
 
-fn draw_network(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
+fn draw_network(frame: &mut ratatui::Frame<'_>, area: Rect, app: &mut App) {
     let s = &app.snapshot;
+    let focus_ports = app.net_focus_ports;
 
     let rows = Layout::default()
         .direction(Direction::Vertical)
@@ -683,18 +684,29 @@ fn draw_network(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
         .split(area);
 
     // Top: interfaces.
+    let if_border = if focus_ports {
+        Style::default().fg(MAC_DIM)
+    } else {
+        Style::default().fg(MAC_BLUE).add_modifier(Modifier::BOLD)
+    };
+    let if_title = if focus_ports {
+        format!(" 网络接口 ({} 个) ", s.net.len())
+    } else {
+        format!("▶ 网络接口 ({} 个) ", s.net.len())
+    };
     let header = Row::new(vec!["接口", "IP地址", "接收", "发送", "接收累计", "发送累计", "RX错误", "TX错误"])
         .style(header_style());
     let if_rows: Vec<Row> = s
         .net
         .iter()
-        .map(|n| {
+        .enumerate()
+        .map(|(i, n)| {
             let ip = if n.ip.is_empty() {
                 Span::styled("—", Style::default().fg(MAC_DIM))
             } else {
                 Span::styled(n.ip.clone(), Style::default().fg(MAC_YELLOW))
             };
-            Row::new(vec![
+            let row = Row::new(vec![
                 Cell::from(Span::styled(n.iface.clone(), Style::default().fg(MAC_BLUE))),
                 Cell::from(ip),
                 Cell::from(Span::styled(fmt_rate(n.rx_bytes_s), Style::default().fg(MAC_GREEN))),
@@ -703,7 +715,12 @@ fn draw_network(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
                 Cell::from(fmt_bytes(n.tx_total)),
                 Cell::from(n.rx_errors.to_string()),
                 Cell::from(n.tx_errors.to_string()),
-            ])
+            ]);
+            if !focus_ports && i == app.net_selected {
+                row.style(Style::default().bg(MAC_BLUE).fg(MAC_WHITE))
+            } else {
+                row
+            }
         })
         .collect();
     let table = Table::new(
@@ -720,15 +737,53 @@ fn draw_network(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
         ],
     )
     .header(header)
-    .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(format!(" 网络接口 ({} 个) ", s.net.len())));
+    .block(
+        Block::default()
+            .borders(Borders::ALL)
+            .border_type(BorderType::Rounded)
+            .border_style(if_border)
+            .title(if_title),
+    );
     frame.render_widget(table, rows[0]);
 
     // Bottom: listening ports + owning process.
+    let port_border = if focus_ports {
+        Style::default().fg(MAC_BLUE).add_modifier(Modifier::BOLD)
+    } else {
+        Style::default().fg(MAC_DIM)
+    };
+    let port_title = if focus_ports {
+        format!("▶ 监听端口 ({} 个) ", s.ports.len())
+    } else {
+        format!(" 监听端口 ({} 个) ", s.ports.len())
+    };
+    let port_block = Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(port_border)
+        .title(port_title);
+    let port_inner = port_block.inner(rows[1]);
+    let port_visible = port_inner.height.saturating_sub(1) as usize;
+    let n_ports = s.ports.len();
+
+    // Clamp selection and keep it visible (ports only — interfaces rarely overflow).
+    app.port_selected = app.port_selected.min(n_ports.saturating_sub(1));
+    let max_scroll = n_ports.saturating_sub(port_visible.max(1));
+    if app.port_selected < app.port_scroll {
+        app.port_scroll = app.port_selected;
+    } else if app.port_selected >= app.port_scroll + port_visible.max(1) {
+        app.port_scroll = app.port_selected - port_visible.max(1) + 1;
+    }
+    app.port_scroll = app.port_scroll.min(max_scroll);
+
     let port_header = Row::new(vec!["协议", "本地地址", "进程", "PID"]).style(header_style());
     let port_rows: Vec<Row> = s
         .ports
         .iter()
-        .map(|p| {
+        .skip(app.port_scroll)
+        .take(port_visible)
+        .enumerate()
+        .map(|(i, p)| {
             let process = if p.process.is_empty() {
                 Span::styled("—", Style::default().fg(MAC_DIM))
             } else {
@@ -739,12 +794,17 @@ fn draw_network(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
             } else {
                 Span::raw(p.pid.to_string())
             };
-            Row::new(vec![
+            let row = Row::new(vec![
                 Cell::from(Span::styled(p.proto.clone(), Style::default().fg(MAC_BLUE))),
                 Cell::from(Span::styled(p.local.clone(), Style::default().fg(MAC_YELLOW))),
                 Cell::from(process),
                 Cell::from(pid),
-            ])
+            ]);
+            if focus_ports && app.port_scroll + i == app.port_selected {
+                row.style(Style::default().bg(MAC_BLUE).fg(MAC_WHITE))
+            } else {
+                row
+            }
         })
         .collect();
     let port_table = Table::new(
@@ -757,7 +817,7 @@ fn draw_network(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
         ],
     )
     .header(port_header)
-    .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(format!(" 监听端口 ({} 个) ", s.ports.len())));
+    .block(port_block);
     frame.render_widget(port_table, rows[1]);
 }
 
@@ -1026,6 +1086,7 @@ fn draw_help(frame: &mut ratatui::Frame<'_>, area: Rect) {
         Line::from(vec![key("进程页 x / X"), Span::raw("  一键 SIGTERM / SIGKILL")]),
         Line::from(vec![key("服务页 t / s / r / e / d"), Span::raw("  启动/停止/重启/启用/禁用")]),
         Line::from(vec![key("网络页 e"), Span::raw("  编辑网络配置（需 sudo）")]),
+        Line::from(vec![key("网络页 空格"), Span::raw("  切换接口/端口焦点，↑↓ 选择")]),
     ];
     let h = lines.len() as u16 + 2;
     let popup = centered_rect(60, h, area);

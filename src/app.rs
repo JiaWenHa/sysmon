@@ -205,6 +205,9 @@ pub struct App {
     pub cmds_scroll: usize,
     pub net_selected: usize,
     pub net_field: usize,
+    pub port_selected: usize,
+    pub port_scroll: usize,
+    pub net_focus_ports: bool,
     pub log_filter: String,
     pub cmd_day_filter: Option<String>,
     pub force_logs: Arc<AtomicBool>,
@@ -234,6 +237,9 @@ impl App {
             cmds_scroll: 0,
             net_selected: 0,
             net_field: 0,
+            port_selected: 0,
+            port_scroll: 0,
+            net_focus_ports: false,
             log_filter: String::new(),
             cmd_day_filter: None,
             force_logs,
@@ -356,17 +362,60 @@ impl App {
     }
 
     fn handle_net_key(&mut self, key: &KeyEvent) {
+        let n_if = self.snapshot.net.len();
+        let n_ports = self.snapshot.ports.len();
         match key.code {
+            // Space toggles focus between the interfaces and ports tables.
+            KeyCode::Char(' ') => self.net_focus_ports = !self.net_focus_ports,
+            KeyCode::Char('e') | KeyCode::Enter => {
+                if self.net_focus_ports {
+                    self.set_toast("端口列表不支持编辑（按空格切换到接口列表）".to_string(), true);
+                } else {
+                    self.open_net_edit();
+                }
+            }
             KeyCode::Up | KeyCode::Char('k') => {
-                self.net_selected = self.net_selected.saturating_sub(1)
+                if self.net_focus_ports {
+                    self.port_selected = self.port_selected.saturating_sub(1);
+                } else {
+                    self.net_selected = self.net_selected.saturating_sub(1);
+                }
             }
             KeyCode::Down | KeyCode::Char('j') => {
-                let max = self.snapshot.net.len().saturating_sub(1);
-                self.net_selected = (self.net_selected + 1).min(max);
+                if self.net_focus_ports {
+                    self.port_selected = (self.port_selected + 1).min(n_ports.saturating_sub(1));
+                } else {
+                    self.net_selected = (self.net_selected + 1).min(n_if.saturating_sub(1));
+                }
             }
-            KeyCode::Home | KeyCode::Char('g') => self.net_selected = 0,
-            KeyCode::End | KeyCode::Char('G') => self.net_selected = self.snapshot.net.len().saturating_sub(1),
-            KeyCode::Char('e') | KeyCode::Enter => self.open_net_edit(),
+            KeyCode::PageUp => {
+                if self.net_focus_ports {
+                    self.port_selected = self.port_selected.saturating_sub(10);
+                } else {
+                    self.net_selected = self.net_selected.saturating_sub(10);
+                }
+            }
+            KeyCode::PageDown => {
+                if self.net_focus_ports {
+                    self.port_selected = self.port_selected.saturating_add(10).min(n_ports.saturating_sub(1));
+                } else {
+                    self.net_selected = self.net_selected.saturating_add(10).min(n_if.saturating_sub(1));
+                }
+            }
+            KeyCode::Home | KeyCode::Char('g') => {
+                if self.net_focus_ports {
+                    self.port_selected = 0;
+                } else {
+                    self.net_selected = 0;
+                }
+            }
+            KeyCode::End | KeyCode::Char('G') => {
+                if self.net_focus_ports {
+                    self.port_selected = n_ports.saturating_sub(1);
+                } else {
+                    self.net_selected = n_if.saturating_sub(1);
+                }
+            }
             _ => {}
         }
     }
