@@ -5,9 +5,10 @@ use std::collections::HashMap;
 use ratatui::{
     layout::{Alignment, Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
+    symbols::Marker,
     text::{Line, Span},
     widgets::{
-        Bar, BarChart, BarGroup, Block, Borders, BorderType, Cell, Clear, Gauge, Paragraph, Row, Sparkline,
+        Axis, Block, Borders, BorderType, Cell, Chart, Clear, Dataset, Gauge, GraphType, Paragraph, Row, Sparkline,
         Table, Tabs,
     },
 };
@@ -28,6 +29,22 @@ const MAC_PURPLE: Color = Color::Rgb(0xBF, 0x5A, 0xF2);
 const MAC_GRAY: Color = Color::Rgb(0x98, 0x98, 0x9D);
 const MAC_DIM: Color = Color::Rgb(0x63, 0x63, 0x66);
 const MAC_WHITE: Color = Color::Rgb(0xF2, 0xF2, 0xF7);
+
+// Per-core line colors (distinct, macOS-friendly).
+const CORE_PALETTE: [Color; 12] = [
+    MAC_BLUE,
+    MAC_GREEN,
+    MAC_YELLOW,
+    MAC_ORANGE,
+    MAC_PURPLE,
+    MAC_RED,
+    Color::Rgb(0x64, 0xD2, 0xFF),
+    Color::Rgb(0x5A, 0xC8, 0xFA),
+    Color::Rgb(0xFF, 0x69, 0xB4),
+    Color::Rgb(0x00, 0xC7, 0xBE),
+    Color::Rgb(0xA6, 0x9F, 0xF3),
+    Color::Rgb(0xFF, 0xB3, 0x40),
+];
 
 // ---------------------------------------------------------------------------
 // Main dispatcher
@@ -183,7 +200,7 @@ fn draw_overview(frame: &mut ratatui::Frame<'_>, area: Rect, s: &Snapshot) {
         .style(Style::default().fg(MAC_BLUE));
     frame.render_widget(cpu_spark, left[1]);
 
-    frame.render_widget(core_barchart(s, " 每核心利用率 "), left[2]);
+    draw_core_chart(frame, left[2], s, " 每核心利用率 (%) ");
 
     // Right: memory + swap + temps
     let right = Layout::default()
@@ -284,7 +301,7 @@ fn draw_cpu(frame: &mut ratatui::Frame<'_>, area: Rect, s: &Snapshot) {
         ])
         .split(rows[2]);
 
-    frame.render_widget(core_barchart(s, " 每核心利用率 "), cols[0]);
+    draw_core_chart(frame, cols[0], s, " 每核心利用率 (%) ");
 
     let freq_lines: Vec<Line> = s
         .cpu_freq
@@ -1388,24 +1405,100 @@ fn draw_net_edit_popup(frame: &mut ratatui::Frame<'_>, area: Rect, app: &App) {
 // Widget builders / helpers
 // ---------------------------------------------------------------------------
 
-fn core_barchart(s: &Snapshot, title: &str) -> BarChart<'static> {
-    let bars: Vec<Bar> = s
+fn draw_core_chart(frame: &mut ratatui::Frame<'_>, area: Rect, s: &Snapshot, title: &str) {
+    let n = s.core_history.iter().map(|h| h.len()).max().unwrap_or(0).max(1);
+
+    let points: Vec<Vec<(f64, f64)>> = s
+        .core_history
+        .iter()
+        .map(|h| h.iter().enumerate().map(|(j, v)| (j as f64, *v)).collect())
+        .collect();
+
+    let datasets: Vec<Dataset> = points
+        .iter()
+        .enumerate()
+        .map(|(i, pts)| {
+            Dataset::default()
+                .marker(Marker::Braille)
+                .graph_type(GraphType::Line)
+                .style(Style::default().fg(CORE_PALETTE[i % CORE_PALETTE.len()]))
+                .data(pts)
+        })
+        .collect();
+
+    // 自适应 y 轴上限：取历史最大值留 15% 余量，下限 25%（避免 12 条线挤在底部）
+    let core_max = s
+        .core_history
+        .iter()
+        .flat_map(|h| h.iter())
+        .fold(0.0f64, |acc, v| acc.max(*v))
+        .max(25.0);
+    let y_max = (core_max * 1.15).ceil().max(25.0);
+    let y_mid = y_max / 2.0;
+
+    let chart = Chart::new(datasets)
+        .x_axis(Axis::default().bounds([0.0, n as f64]))
+        .y_axis(
+            Axis::default().bounds([0.0, y_max]).labels(vec![
+                Span::raw(format!("{y_max:.0}")),
+                Span::raw(format!("{y_mid:.0}")),
+                Span::raw("0"),
+            ]),
+        )
+        .legend_position(None)
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .border_type(BorderType::Rounded)
+                .title(title.to_string()),
+        );
+
+    if area.height >= 7 {
+        let chunks = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Min(5), Constraint::Length(2)])
+            .split(area);
+        frame.render_widget(chart, chunks[0]);
+        frame.render_widget(core_legend(s, chunks[1].width), chunks[1]);
+    } else {
+        frame.render_widget(chart, area);
+    }
+}
+
+fn core_legend(s: &Snapshot, width: u16) -> Paragraph<'static> {
+    let spans: Vec<Span> = s
         .cpu_per_core
         .iter()
         .enumerate()
         .map(|(i, p)| {
-            Bar::default()
-                .value(p.round().clamp(0.0, 100.0) as u64)
-                .value_style(Style::default().fg(pct_color(*p)))
-                .label(Line::from(format!("{:>2}", i)))
+            Span::styled(
+                format!("{i:>2}:{p:>3.0}% "),
+                Style::default().fg(CORE_PALETTE[i % CORE_PALETTE.len()]),
+            )
         })
         .collect();
-    BarChart::default()
-        .data(BarGroup::default().bars(&bars))
-        .bar_width(2)
-        .bar_gap(0)
-        .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).title(title.to_string()))
-        .max(100)
+
+    // 手动按可用宽度换行（Paragraph 对单 Line 的软换行会把后半截截断），确保全部核都显示
+    let max_w = (width as usize).saturating_sub(1).max(8);
+    let mut lines: Vec<Line> = Vec::new();
+    let mut cur: Vec<Span> = Vec::new();
+    let mut cur_w = 0usize;
+    for sp in spans {
+        let w = sp.content.len();
+        if cur_w + w > max_w && !cur.is_empty() {
+            lines.push(Line::from(std::mem::take(&mut cur)));
+            cur_w = 0;
+        }
+        cur_w += w;
+        cur.push(sp);
+    }
+    if !cur.is_empty() {
+        lines.push(Line::from(cur));
+    }
+    if lines.is_empty() {
+        lines.push(Line::from(""));
+    }
+    Paragraph::new(lines)
 }
 
 fn temp_lines(s: &Snapshot) -> Vec<Line<'static>> {

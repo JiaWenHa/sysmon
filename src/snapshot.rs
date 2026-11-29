@@ -130,6 +130,7 @@ pub struct Snapshot {
     pub cpu_per_core: Vec<f32>,
     pub cpu_freq: Vec<f64>,
     pub cpu_history: VecDeque<f64>,
+    pub core_history: Vec<VecDeque<f64>>,
 
     pub mem: MemStats,
     pub swap: SwapStats,
@@ -197,6 +198,7 @@ struct Collector {
     last_net_ip: HashMap<String, String>,
 
     cpu_history: VecDeque<f64>,
+    core_history: Vec<VecDeque<f64>>,
     mem_history: VecDeque<f64>,
 
     service_at: u64,
@@ -243,6 +245,7 @@ impl Collector {
             net_ip_at: 0,
             last_net_ip: HashMap::new(),
             cpu_history: VecDeque::new(),
+            core_history: Vec::new(),
             mem_history: VecDeque::new(),
             service_at: 0,
             last_services: Vec::new(),
@@ -334,6 +337,14 @@ impl Collector {
 
         push_history(&mut self.cpu_history, snap.cpu_total as f64);
         snap.cpu_history = self.cpu_history.clone();
+
+        if self.core_history.len() != snap.cpu_per_core.len() {
+            self.core_history = vec![VecDeque::new(); snap.cpu_per_core.len()];
+        }
+        for (i, v) in snap.cpu_per_core.iter().enumerate() {
+            push_history(&mut self.core_history[i], *v as f64);
+        }
+        snap.core_history = self.core_history.clone();
     }
 
     fn collect_memory(&mut self, snap: &mut Snapshot) {
