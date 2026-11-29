@@ -2,7 +2,7 @@ Package: sysmon
 Version: 0.1.0
 Section: utils
 Priority: optional
-Architecture: amd64
+Architecture: all
 Depends: gcc, libc6-dev, binutils
 Maintainer: Wenhao Jia <2056887151@qq.com>
 Homepage: https://github.com/JiaWenHa/sysmon

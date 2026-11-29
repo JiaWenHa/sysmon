@@ -6,8 +6,7 @@ set -e
 cd "$(dirname "$0")/.."   # repository root
 
 VERSION=$(grep -m1 '^version' Cargo.toml | sed 's/.*"\(.*\)".*/\1/')
-ARCH=$(dpkg --print-architecture 2>/dev/null || echo amd64)
-PKG="sysmon_${VERSION}_${ARCH}"
+PKG="sysmon_${VERSION}_all"
 STAGE="pkg/${PKG}"
 
 echo "==> vendoring dependencies (for offline install build)"
