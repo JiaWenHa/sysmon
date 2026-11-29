@@ -1,0 +1,51 @@
+#!/bin/sh
+set -e
+
+SRC=/usr/src/sysmon
+DEST=/usr/bin/sysmon
+
+find_cargo() {
+    if [ -n "$CARGO" ] && [ -x "$CARGO" ]; then
+        printf '%s\n' "$CARGO"
+        return 0
+    fi
+    if [ -n "$SUDO_USER" ]; then
+        H="$(getent passwd "$SUDO_USER" 2>/dev/null | cut -d: -f6)"
+        if [ -n "$H" ] && [ -x "$H/.cargo/bin/cargo" ]; then
+            printf '%s\n' "$H/.cargo/bin/cargo"
+            return 0
+        fi
+    fi
+    for c in /usr/local/bin/cargo /usr/bin/cargo /opt/rust/bin/cargo; do
+        if [ -x "$c" ]; then
+            printf '%s\n' "$c"
+            return 0
+        fi
+    done
+    if command -v cargo >/dev/null 2>&1; then
+        command -v cargo
+        return 0
+    fi
+    return 1
+}
+
+CARGO_BIN="$(find_cargo)" || {
+    echo "sysmon: ERROR - Rust toolchain (cargo/rustc) not found." >&2
+    echo "Install Rust first, e.g. (China mirror):" >&2
+    echo "  curl --proto '=https' --tlsv1.2 -sSf https://rsproxy.cn/rustup-init.sh | sh" >&2
+    echo "or system packages:  sudo apt install cargo rustc" >&2
+    echo "then re-run:  sudo dpkg --configure -a" >&2
+    exit 1
+}
+
+echo "sysmon: compiling from source with $CARGO_BIN (offline, deps vendored) ..."
+cd "$SRC"
+"$CARGO_BIN" build --release --offline
+
+echo "sysmon: installing binary to $DEST"
+install -m 0755 target/release/sysmon "$DEST"
+
+echo "sysmon: cleaning build artifacts"
+rm -rf target
+
+echo "sysmon: installed. Run 'sysmon' to start (sudo for full data)."

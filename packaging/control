@@ -1,0 +1,23 @@
+Package: sysmon
+Version: 0.1.0
+Section: utils
+Priority: optional
+Architecture: amd64
+Depends: gcc, libc6-dev, binutils
+Maintainer: Wenhao Jia <2056887151@qq.com>
+Homepage: https://github.com/JiaWenHa/sysmon
+Description: Fast, stable terminal system monitor (compiled from source on install)
+ sysmon is a terminal UI (TUI) system monitor for Linux. It shows:
+  * CPU total + per-core utilization and frequency, temperature, load
+  * memory (RAM/swap/PSI) with history charts
+  * processes with CPU/memory/RSS/threads, sorting, search, detail, kill/renice
+  * systemd services (status, description, journal, start/stop/restart/enable)
+  * disks and network interfaces (IP, RX/TX, listening ports + owning process)
+  * USB devices (link speed, realtime throughput with usbmon)
+  * journal logs grouped by day (search, delete)
+  * shell command history grouped by day (search, delete)
+ .
+ This package contains the Rust source and all vendored dependencies and
+ compiles them at install time, so the binary is built for your machine.
+ A C compiler toolchain is pulled in automatically (gcc/libc6-dev/binutils);
+ the Rust toolchain (cargo/rustc) must be installed separately.

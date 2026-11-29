@@ -3,3 +3,7 @@ __pycache__/
 *.pyc
 *.tmp
 *.dsh-remote-edit-*
+/.cargo/
+/vendor/
+/pkg/
+*.deb
