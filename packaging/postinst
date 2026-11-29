@@ -38,6 +38,17 @@ CARGO_BIN="$(find_cargo)" || {
     exit 1
 }
 
+# rustup proxy resolves the toolchain via RUSTUP_HOME (default ~/.rustup),
+# which becomes /root/.rustup when running under sudo. Point it back at the
+# invoking user's rustup/cargo dirs so 'cargo' finds the installed toolchain.
+if [ -n "$SUDO_USER" ]; then
+    H="$(getent passwd "$SUDO_USER" 2>/dev/null | cut -d: -f6)"
+    if [ -n "$H" ]; then
+        [ -d "$H/.rustup" ] && export RUSTUP_HOME="$H/.rustup"
+        [ -d "$H/.cargo" ] && export CARGO_HOME="$H/.cargo"
+    fi
+fi
+
 echo "sysmon: compiling from source with $CARGO_BIN (offline, deps vendored) ..."
 cd "$SRC"
 "$CARGO_BIN" build --release --offline
