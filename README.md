@@ -23,6 +23,42 @@
 - `j` / `k` / `↑` / `↓` 移动光标，`PgUp` / `PgDn` / `Home` / `End` 翻页
 - `?` 显示帮助，`q` / `Esc` / `Ctrl-C` 退出
 
+## 安装（deb 包）
+
+从 [GitHub Release](https://github.com/JiaWenHa/sysmon/releases) 下载 `.deb` 包。安装时会在本机**从源码离线编译**，因此需先装好 Rust 工具链（rustup）。
+
+### 前置条件
+
+1. 安装 Rust（rustup）。国内建议用 rsproxy 镜像，海外用官方 `rustup.rs`：
+
+   ```bash
+   curl --proto '=https' --tlsv1.2 -sSf https://rsproxy.cn/rustup-init.sh | sh
+   source "$HOME/.cargo/env"
+   rustup default stable
+   ```
+
+2. 编译依赖（C 编译器）。用 `apt install ./xxx.deb` 会自动安装；若用 `dpkg -i` 则需手动先装：
+
+   ```bash
+   sudo apt install -y gcc libc6-dev binutils
+   ```
+
+### 安装
+
+```bash
+wget https://github.com/JiaWenHa/sysmon/releases/download/v0.1.0/sysmon_0.1.0_all.deb
+sudo apt install ./sysmon_0.1.0_all.deb
+```
+
+安装脚本 `postinst` 会用当前用户的 rustup 工具链离线编译并装到 `/usr/bin/sysmon`。包为 `Architecture: all`，x86_64 / arm64 等架构均按本机架构现场编译。
+
+启动：
+
+```bash
+sysmon          # 普通用户可看大部分信息
+sudo sysmon     # 完整功能：网络配置修改、USB 实时吞吐等
+```
+
 ## 构建与运行
 
 ```bash
