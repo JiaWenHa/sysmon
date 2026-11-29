@@ -1440,9 +1440,9 @@ fn draw_core_chart(frame: &mut ratatui::Frame<'_>, area: Rect, s: &Snapshot, tit
         .x_axis(Axis::default().bounds([0.0, n as f64]))
         .y_axis(
             Axis::default().bounds([0.0, y_max]).labels(vec![
-                Span::raw(format!("{y_max:.0}")),
-                Span::raw(format!("{y_mid:.0}")),
                 Span::raw("0"),
+                Span::raw(format!("{y_mid:.0}")),
+                Span::raw(format!("{y_max:.0}")),
             ]),
         )
         .legend_position(None)
