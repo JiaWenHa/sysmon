@@ -2,6 +2,13 @@
 
 用 Rust 编写的 Linux 终端系统监控工具（TUI），基于 [ratatui](https://github.com/ratatui/ratatui) + crossterm。实时展示 CPU、内存、进程、服务、磁盘、网络、USB 等系统信息，并支持在 TUI 内修改网络配置、查看系统日志与命令历史。
 
+## 截图
+
+<p align="center">
+  <img src="screenshots/02-processes.png" width="49%" alt="进程页" />
+  <img src="screenshots/03-network.png" width="49%" alt="网络页" />
+</p>
+
 ## 功能页面
 
 | 快捷键 | 页面 | 说明 |
