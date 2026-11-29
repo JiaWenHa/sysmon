@@ -320,9 +320,9 @@ fn draw_memory(frame: &mut ratatui::Frame<'_>, area: Rect, s: &Snapshot) {
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(3),
-            Constraint::Length(7),
+            Constraint::Min(12),
             Constraint::Length(3),
-            Constraint::Min(0),
+            Constraint::Length(11),
         ])
         .split(area);
 
